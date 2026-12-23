@@ -1,0 +1,131 @@
+# Arquitectura de SketchUp MCP
+
+## Visión general
+
+El sistema tiene tres procesos que colaboran:
+
+```
+┌────────────────┐  MCP (stdio / HTTP)  ┌─────────────────┐  TCP 127.0.0.1:9871  ┌──────────────────────┐
+│ Cliente IA     │ ◄──────────────────► │ Servidor MCP    │ ◄──────────────────► │ SketchUp Pro         │
+│ (Claude, ...)  │     JSON-RPC 2.0     │ (FastMCP, Py)   │    JSON-lines        │ + plugin Ruby        │
+└────────────────┘                      └─────────────────┘                      └──────────────────────┘
+```
+
+## 1. Plugin Ruby (dentro de SketchUp)
+
+**Archivos** (`plugin/`):
+
+| Archivo | Responsabilidad |
+| --- | --- |
+| `sketchup_mcp.rb` | Punto de entrada; registra la extensión ante SketchUp |
+| `sketchup_mcp/main.rb` | Menú *Extensiones → SketchUp MCP*, arranque, ajustes persistentes |
+| `sketchup_mcp/server.rb` | Servidor TCP: hilos lectores + cola + poller del hilo principal |
+| `sketchup_mcp/json_min.rb` | Parser/serializador JSON propio (el Ruby de Windows no incluye `json`) |
+| `sketchup_mcp/commands.rb` | Registro de comandos + utilidades + comandos de contexto |
+| `sketchup_mcp/commands_geometry.rb` | Dibujo, primitivas, transformaciones |
+| `sketchup_mcp/commands_scene.rb` | Capas, materiales, componentes, cámara, escenas, archivos, Ruby |
+
+### El problema del threading de SketchUp
+
+La API Ruby de SketchUp **no es thread-safe**: solo el hilo principal puede
+tocar el modelo. Un `TCPServer` bloqueante en el hilo principal congelaría
+la interfaz. Solución adoptada:
+
+```
+[Hilo lector]  accept() → gets() → parse JSON → Queue.push(Request)
+                                                  │
+[Hilo principal] UI.start_timer(50ms) → Queue.pop → dispatch()
+                → model.start_operation → comando → commit_operation
+                → socket.puts(respuesta JSON)
+```
+
+- Los hilos de lectura **nunca** tocan el modelo: solo encolan.
+- El poller (timer repetitivo de 50 ms) procesa la cola completa en el hilo
+  principal, dentro de operaciones deshacibles (`start_operation` /
+  `commit_operation` / `abort_operation` en error).
+- Los sockets se guardan en una lista sincronizada para cerrarlos limpiamente
+  al detener el servidor.
+
+### Protocolo TCP (JSON-lines)
+
+Una petición por línea, una respuesta por línea:
+
+```json
+→ {"id": 1, "command": "add_box", "args": {"origin": {"x":0,"y":0,"z":0}, "width": 196.9, ...}}
+← {"id": 1, "ok": true, "result": {"type": "face", "id": 1042}}
+← {"id": 1, "ok": false, "error": "ArgumentError: Falta el argumento 'origin'", "backtrace": ["..."]}
+```
+
+- `id`: correlación petición↔respuesta (el bridge Python lo verifica).
+- `command`: nombre registrado en `Commands.register`.
+- `args`: objeto JSON plano; cada comando valida sus propios argumentos.
+- Errores de Ruby se capturan con `backtrace` acortado (6 frames).
+
+### Por qué un JSON propio
+
+El Ruby empaquetado con SketchUp en Windows es una build reducida sin la
+librería estándar `json`. `json_min.rb` implementa parser (con escapes
+`\uXXXX` y pares sustitutos UTF-16) y generador suficientes para el protocolo.
+
+## 2. Servidor MCP (Python)
+
+**Archivos** (`server/sketchup_mcp_server/`):
+
+| Archivo | Responsabilidad |
+| --- | --- |
+| `__main__.py` | CLI (`python -m sketchup_mcp_server`), transporte stdio/HTTP/SSE |
+| `bridge.py` | Cliente TCP: socket persistente, reintento, correlación por id |
+| `core.py` | Instancia `FastMCP`, conversión de unidades (m/cm/mm/ft/in → pulgadas) |
+| `tools_geometry.py` | Herramientas MCP de dibujo/geometría |
+| `tools_scene.py` | Herramientas MCP de escena/gestión |
+
+### Bridge TCP
+
+- Un único socket con `threading.Lock` (los clientes MCP pueden ser
+  concurrentes; el lock serializa las llamadas hacia SketchUp).
+- Reconexión automática (un reintento) si la conexión se perdió.
+- `BridgeError` traduce los errores del plugin a excepciones Python que
+  FastMCP devuelve al cliente como `isError: true` con el mensaje.
+
+### Unidades
+
+SketchUp usa **pulgadas** internamente. Cada herramienta acepta `unit` y el
+servidor convierte antes de enviar (`unit_factor` en `core.py`):
+`1 m = 1000/25.4 in`, `1 ft = 12 in`, etc. Los ángulos siempre van en
+radianes y las normales/ejes no se escalan.
+
+## 3. Tests (`tests/`)
+
+| Archivo | Qué cubre |
+| --- | --- |
+| `sketchup_mock.rb` | Mock completo de la SketchUp API (Geom, Model, Entities, UI...) que carga el **plugin real** y sirve el protocolo por TCP |
+| `test_bridge.py` | Bridge contra un servidor falso: éxitos, errores, desincronización, rechazo de conexión, reconexión; conversión de unidades |
+| `test_e2e_protocol.py` | 14 tests E2E Python↔mock: ping, contexto, geometría, errores de argumentos, capas, Ruby |
+| `test_mcp_stdio.py` | Ciclo MCP completo real: initialize → tools/list → tools/call (incl. unidades y propagación de errores) |
+
+El mock es clave: permite validar el **código Ruby real del plugin** (no una
+copia) fuera de Windows/SketchUp, en CI.
+
+## Decisiones de diseño (y por qué)
+
+1. **TCP local en lugar de stdio directo en Ruby**: SketchUp no puede ceder
+   stdio a un proceso hijo de forma fiable; el socket local es el patrón
+   habitual en puentes de este tipo y funciona en ambas plataformas.
+2. **Solo 127.0.0.1**: evita cualquier exposición de red; no hay handshake de
+   autenticación porque no hay superficie de ataque remota.
+3. **57 herramientas en vez de una mega-herramienta**: los modelos eligen
+   mejor entre herramientas con contrato claro (JSON Schema autogenerado por
+   FastMCP desde los type hints).
+4. **`execute_ruby` como válvula de escape**: cubre el 100% de la API sin
+   inflar el número de herramientas; documentado como uso avanzado.
+5. **FastMCP**: genera los schemas, la validación y el transporte con poco
+   código; es el SDK de referencia del ecosistema MCP en Python.
+
+## Extensión del sistema
+
+- **Nuevo comando Ruby**: `Commands.register('mi_comando') { |args| ... }` en
+  `commands_*.rb` + herramienta Python con `@mcp.tool` que llame al bridge.
+- **Nuevo cliente IA**: copia `clients/generic_mcp_config.json` y adapta el
+  nombre del ejecutable (`python`) si hace falta la ruta completa.
+- **Cambiar el puerto**: menú del plugin (persiste con `Sketchup.write_default`)
+  y variable `SKETCHUP_MCP_PORT` en la config del cliente.

@@ -1,0 +1,193 @@
+# server.rb — Servidor TCP local del plugin SketchUp MCP.
+#
+# La API Ruby de SketchUp NO es thread-safe: toda operación sobre el modelo
+# debe ejecutarse en el hilo principal. Por eso la arquitectura es:
+#
+#   [Hilo lector]  TCPServer.accept -> lee líneas JSON -> encola Request
+#   [Hilo main]    UI.start_timer (poller) -> desencola -> ejecuta comando
+#                  -> escribe respuesta JSON en el socket
+#
+# El servidor escucha SOLO en 127.0.0.1 (localhost) por seguridad.
+#
+# This software is released under the MIT License.
+
+require 'socket'
+require 'thread'
+
+module SketchupMCP
+  class Request
+    attr_reader :socket, :id, :command, :args
+
+    def initialize(socket, id, command, args)
+      @socket = socket
+      @id = id
+      @command = command
+      @args = args || {}
+    end
+  end
+
+  class Server
+    attr_reader :port, :running
+
+    def initialize(port = DEFAULT_PORT)
+      @port = port
+      @server = nil
+      @accept_thread = nil
+      @timer_id = nil
+      @running = false
+      @mutex = Mutex.new
+      @sockets = []
+    end
+
+    # ------------------------------------------------------------------
+    # Ciclo de vida
+    # ------------------------------------------------------------------
+
+    def start
+      return false if @running
+      begin
+        @server = TCPServer.new('127.0.0.1', @port)
+      rescue Errno::EADDRINUSE
+        UI.messagebox("SketchUp MCP: el puerto #{@port} ya está en uso.\n" \
+                      'Cambia el puerto en el menú Extensions → SketchUp MCP.',
+                      MB_OK)
+        return false
+      end
+
+      @running = true
+      @accept_thread = Thread.new { accept_loop }
+      # Poller en el hilo principal: procesa la cola de peticiones cada 50 ms.
+      @timer_id = UI.start_timer(0.05, true) { process_queue }
+      true
+    end
+
+    def stop
+      return false unless @running
+      @running = false
+      UI.stop_timer(@timer_id) if @timer_id
+      @timer_id = nil
+      @mutex.synchronize do
+        @sockets.each { |s| begin; s.close; rescue StandardError; end }
+        @sockets.clear
+      end
+      begin
+        @server.close if @server
+      rescue StandardError
+        nil
+      end
+      @server = nil
+      @accept_thread = nil
+      true
+    end
+
+    def status
+      {
+        running: @running,
+        port: @port,
+        clients: @mutex.synchronize { @sockets.size }
+      }
+    end
+
+    # ------------------------------------------------------------------
+    # Hilo de aceptación / lectura (background)
+    # ------------------------------------------------------------------
+
+    def accept_loop
+      while @running
+        begin
+          client = @server.accept
+        rescue StandardError
+          break
+        end
+        @mutex.synchronize { @sockets << client }
+        Thread.new(client) { |sock| read_loop(sock) }
+      end
+    rescue StandardError
+      nil
+    end
+
+    def read_loop(sock)
+      while @running && !sock.closed?
+        line = begin
+          sock.gets
+        rescue StandardError
+          nil
+        end
+        break if line.nil? || line.strip.empty?
+        handle_line(sock, line)
+      end
+      @mutex.synchronize { @sockets.delete(sock) }
+      begin
+        sock.close
+      rescue StandardError
+        nil
+      end
+    end
+
+    def handle_line(sock, line)
+      data = begin
+        JsonMin.parse(line)
+      rescue JsonMin::ParseError => e
+        write_response(sock, { id: nil, ok: false, error: "JSON inválido: #{e.message}" })
+        return
+      end
+      unless data.is_a?(Hash) && data.key?('command')
+        write_response(sock, { id: data['id'], ok: false, error: "Falta 'command'" })
+        return
+      end
+      req = Request.new(sock, data['id'], data['command'], data['args'])
+      @@queue << req
+    end
+
+    # Cola global de peticiones (llenada por hilos lectores,
+    # vaciada por el poller del hilo principal).
+    @@queue = Queue.new
+
+    # ------------------------------------------------------------------
+    # Hilo principal: ejecución de comandos
+    # ------------------------------------------------------------------
+
+    def process_queue
+      until @@queue.empty?
+        req = @@queue.pop(true)
+        dispatch(req)
+      end
+    rescue StandardError
+      nil
+    end
+
+    def dispatch(req)
+      handler = Commands.handler(req.command)
+      if handler.nil?
+        write_response(req.socket, {
+          id: req.id, ok: false,
+          error: "Comando desconocido: #{req.command}"
+        })
+        return
+      end
+      model = Sketchup.active_model
+      model.start_operation("MCP: #{req.command}", true)
+      result = handler.call(req.args)
+      model.commit_operation
+      write_response(req.socket, { id: req.id, ok: true, result: result })
+    rescue StandardError => e
+      begin
+        Sketchup.active_model.abort_operation
+      rescue StandardError
+        nil
+      end
+      backtrace = (e.backtrace || []).first(6)
+      write_response(req.socket, {
+        id: req.id, ok: false,
+        error: "#{e.class}: #{e.message}",
+        backtrace: backtrace
+      })
+    end
+
+    def write_response(sock, payload)
+      sock.puts(JsonMin.generate(payload))
+    rescue StandardError
+      nil
+    end
+  end
+end

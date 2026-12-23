@@ -1,0 +1,14 @@
+{
+  "mcp": {
+    "servers": {
+      "sketchup": {
+        "type": "local",
+        "command": ["python", "-m", "sketchup_mcp_server"],
+        "enabled": true,
+        "environment": {
+          "SKETCHUP_MCP_PORT": "9871"
+        }
+      }
+    }
+  }
+}

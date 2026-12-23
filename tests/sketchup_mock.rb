@@ -1,0 +1,633 @@
+# sketchup_mock.rb — Mock de la API de SketchUp para ejecutar el plugin
+# fuera de SketchUp (tests).
+#
+# Implementa las clases/módulos que el plugin espera (Sketchup, UI, Geom,
+# Model, Entities, Face, Group...) con un modelo en memoria mínimamente
+# funcional, y arranca el servidor TCP real del plugin.
+#
+# Uso: ruby sketchup_mock.rb [puerto]
+# Después: python test_e2e_protocol.py
+
+require 'socket'
+
+this_dir = File.dirname(__FILE__)
+$LOAD_PATH.unshift(File.join(this_dir, '..', 'plugin'))
+
+MB_OK = 0
+
+# ------------------------------------------------------------------
+# Geom
+# ------------------------------------------------------------------
+
+module Geom
+  class Point3d
+    attr_accessor :x, :y, :z
+    def initialize(x = 0.0, y = 0.0, z = 0.0)
+      @x = x.to_f; @y = y.to_f; @z = z.to_f
+    end
+    def to_a; [@x, @y, @z]; end
+    def ==(other); other.is_a?(Point3d) && to_a == other.to_a; end
+    def inspect; "Point3d(#{@x}, #{@y}, #{@z})"; end
+  end
+
+  class Vector3d
+    attr_accessor :x, :y, :z
+    def initialize(x = 0.0, y = 0.0, z = 0.0)
+      @x = x.to_f; @y = y.to_f; @z = z.to_f
+    end
+    def to_a; [@x, @y, @z]; end
+    def normalize
+      len = Math.sqrt(@x**2 + @y**2 + @z**2)
+      len > 0 ? Vector3d.new(@x / len, @y / len, @z / len) : Vector3d.new(0, 0, 0)
+    end
+    def inspect; "Vector3d(#{@x}, #{@y}, #{@z})"; end
+  end
+
+  class Transformation
+    attr_reader :tarray
+    def initialize
+      @tarray = Array.new(16) { |i| i % 5 == 0 ? 1.0 : 0.0 }
+    end
+    def to_a; @tarray; end
+    def self.translation(vec)
+      t = new
+      t.tarray[12] = vec.x; t.tarray[13] = vec.y; t.tarray[14] = vec.z
+      t
+    end
+    def self.rotation(origin, axis, angle)
+      t = new
+      a = axis.normalize
+      c = Math.cos(angle); s = Math.sin(angle); o = 1 - c
+      t.tarray[0] = c + a.x * a.x * o
+      t.tarray[1] = a.x * a.y * o - a.z * s
+      t.tarray[2] = a.x * a.z * o + a.y * s
+      t.tarray[4] = a.y * a.x * o + a.z * s
+      t.tarray[5] = c + a.y * a.y * o
+      t.tarray[6] = a.y * a.z * o - a.x * s
+      t.tarray[8] = a.z * a.x * o - a.y * s
+      t.tarray[9] = a.z * a.y * o + a.x * s
+      t.tarray[10] = c + a.z * a.z * o
+      t.tarray[12] = origin.x; t.tarray[13] = origin.y; t.tarray[14] = origin.z
+      t
+    end
+    def self.scaling(origin, *s)
+      sx, sy, sz = s.length == 3 ? s : [s[0], s[0], s[0]]
+      t = new
+      t.tarray[0] = sx; t.tarray[5] = sy; t.tarray[10] = sz
+      t.tarray[12] = origin.x * (1 - sx)
+      t.tarray[13] = origin.y * (1 - sy)
+      t.tarray[14] = origin.z * (1 - sz)
+      t
+    end
+  end
+
+  class BoundingBox
+    attr_reader :min, :max
+    def initialize
+      @min = Point3d.new; @max = Point3d.new
+    end
+  end
+end
+
+ORIGIN = Geom::Point3d.new(0, 0, 0)
+
+# ------------------------------------------------------------------
+# Entidades mock
+# ------------------------------------------------------------------
+
+class MockEntity
+  @@next_id = 1000
+  attr_reader :entityID
+  attr_accessor :material_name
+
+  def initialize(model)
+    @entityID = @@next_id; @@next_id += 1
+    @model = model
+    @layer_name = 'Layer0'
+    @material_name = nil
+    @visible = true
+  end
+
+  def layer; @model.find_layer(@layer_name); end
+  def layer=(l); @layer_name = l.respond_to?(:name) ? l.name : l; end
+  def visible?; @visible; end
+  def visible=(v); @visible = v; end
+  def locked?; false; end
+  def erase!; @model.remove_entity(self); end
+  def parent; @model; end
+  def material; @material_name; end
+  def material=(m); @material_name = m.respond_to?(:name) ? m.name : m; end
+  def bounds; Geom::BoundingBox.new; end
+end
+
+class MockEdge < MockEntity
+  attr_accessor :start_pt, :end_pt
+  def initialize(model, s, e)
+    super(model)
+    @start_pt = s; @end_pt = e
+  end
+  def start; VertexRef.new(@start_pt); end
+  define_method(:end) { VertexRef.new(@end_pt) } # 'end' es keyword: define_method
+  def vertices; [start, send(:end)]; end
+  def length
+    dx = @end_pt.x - @start_pt.x
+    dy = @end_pt.y - @start_pt.y
+    dz = @end_pt.z - @start_pt.z
+    Math.sqrt(dx**2 + dy**2 + dz**2)
+  end
+
+  class VertexRef
+    attr_reader :position
+    def initialize(pt); @position = pt; end
+  end
+end
+
+class MockFace < MockEntity
+  attr_accessor :vertex_pts
+  def initialize(model, pts)
+    super(model)
+    @vertex_pts = pts
+  end
+  def vertices; @vertex_pts.map { |p| MockEdge::VertexRef.new(p) }; end
+  def outer_loop
+    verts = vertices # capturar antes: dentro del bloque self es loop_obj
+    loop_obj = Object.new
+    loop_obj.define_singleton_method(:vertices) { verts }
+    loop_obj
+  end
+  def normal
+    a = @vertex_pts[0]; b = @vertex_pts[1]; c = @vertex_pts[2]
+    return Geom::Vector3d.new(0, 0, 1) if a.nil? || b.nil? || c.nil?
+    u = [b.x - a.x, b.y - a.y, b.z - a.z]
+    v = [c.x - a.x, c.y - a.y, c.z - a.z]
+    Geom::Vector3d.new(
+      u[1] * v[2] - u[2] * v[1],
+      u[2] * v[0] - u[0] * v[2],
+      u[0] * v[1] - u[1] * v[0]
+    ).normalize
+  end
+  def area
+    return 0.0 if @vertex_pts.length < 3
+    n = normal
+    axis = n.z.abs >= 0.5 ? 2 : (n.x.abs >= n.y.abs ? 0 : 1)
+    sum = 0.0
+    (0...@vertex_pts.length).each do |i|
+      p1 = @vertex_pts[i]; p2 = @vertex_pts[(i + 1) % @vertex_pts.length]
+      sum += if axis == 2
+               p1.x * p2.y - p2.x * p1.y
+             elsif axis == 0
+               p1.y * p2.z - p2.y * p1.z
+             else
+               p1.x * p2.z - p2.x * p1.z
+             end
+    end
+    (sum / 2.0).abs
+  end
+  def pushpull(distance)
+    @model.log_event(:pushpull, entityID: @entityID, distance: distance)
+    self
+  end
+  def followme(path)
+    @model.log_event(:followme, entityID: @entityID)
+    self
+  end
+  def reverse!; self; end
+  def offset(distance)
+    @model.log_event(:offset, entityID: @entityID, distance: distance)
+    MockFace.new(@model, @vertex_pts.dup)
+  end
+end
+
+class MockEntities
+  include Enumerable
+  attr_accessor :list
+
+  def initialize(model, owner = nil)
+    @model = model
+    @owner = owner
+    @list = []
+  end
+
+  def to_a; @list; end
+  def each(&block); @list.each(&block); end
+  def length; @list.length; end
+
+  def add_line(s, e)
+    edge = MockEdge.new(@model, s, e)
+    @list << edge
+    edge
+  end
+
+  def add_face(pts_or_edges)
+    pts = if pts_or_edges.is_a?(Array) && !pts_or_edges.empty? && pts_or_edges.first.is_a?(Geom::Point3d)
+            pts_or_edges
+          elsif pts_or_edges.is_a?(Array) && !pts_or_edges.empty? && pts_or_edges.first.is_a?(MockEdge)
+            # Caras desde aristas: usar sus puntos
+            pts_or_edges.flat_map { |e| [e.start_pt, e.end_pt] }.uniq
+          else
+            []
+          end
+    face = MockFace.new(@model, pts)
+    @list << face
+    face
+  end
+
+  def add_circle(center, normal, radius, segments)
+    # Devolver "aristas" del círculo (mock: una arista representativa).
+    [add_line(center, Geom::Point3d.new(center.x + radius, center.y, center.z))]
+  end
+
+  def add_arc(center, xaxis, normal, radius, a1, a2, segments)
+    [add_line(center, Geom::Point3d.new(center.x + radius * Math.cos(a2), center.y + radius * Math.sin(a2), center.z))]
+  end
+
+  def add_polygon(center, normal, radius, sides)
+    pts = (0...sides).map do |i|
+      ang = 2 * Math::PI * i / sides
+      Geom::Point3d.new(center.x + radius * Math.cos(ang), center.y + radius * Math.sin(ang), center.z)
+    end
+    [add_line(pts[0], pts[1])]
+  end
+
+  def add_text(text, point)
+    t = MockText.new(@model, text, point)
+    @list << t
+    t
+  end
+
+  def add_group(existing = nil)
+    g = MockGroup.new(@model)
+    if existing
+      existing.each { |e| @list.delete(e); g.entities.list << e }
+    end
+    @list << g
+    g
+  end
+
+  def add_instance(definition, transformation)
+    inst = MockComponentInstance.new(@model, definition, transformation)
+    @list << inst
+    inst
+  end
+
+  def erase_entities(list)
+    list = [list] unless list.is_a?(Array)
+    list.each { |e| @list.delete(e) }
+  end
+
+  def transform_entities(transformation, *entities)
+    @model.log_event(:transform, entities: entities.map(&:entityID))
+    true
+  end
+end
+
+class MockText < MockEntity
+  attr_accessor :text, :position, :height_value
+  def initialize(model, text, point)
+    super(model)
+    @text = text
+    @position = point
+    @height_value = 24.0
+  end
+  def height=(h); @height_value = h; end
+  def height; @height_value; end
+end
+
+class MockGroup < MockEntity
+  attr_accessor :name, :entities
+  def initialize(model)
+    super(model)
+    @name = ''
+    @entities = MockEntities.new(model, self)
+  end
+  def typename; 'Group'; end
+  def to_component
+    defn = @model.add_definition(@name.to_s.empty? ? 'Group' : @name)
+    @model.log_event(:to_component, name: defn.name)
+    defn
+  end
+end
+
+class MockComponentDefinition
+  attr_accessor :name, :entityID, :count
+  def initialize(model, name)
+    @model = model
+    @name = name
+    @entityID = 5000 + Random.rand(1000)
+    @count = 0
+  end
+  def entities; @entities ||= MockEntities.new(@model); end
+  def image?; false; end
+end
+
+class MockComponentInstance < MockEntity
+  attr_accessor :definition, :transformation
+  def initialize(model, definition, transformation)
+    super(model)
+    @definition = definition
+    @transformation = transformation
+    definition.count += 1
+  end
+  def entities; @definition.entities; end
+  def name; ''; end
+end
+
+# ------------------------------------------------------------------
+# Capas, materiales, páginas, cámara, selección
+# ------------------------------------------------------------------
+
+class MockLayer
+  attr_accessor :name, :visible_flag
+  def initialize(name)
+    @name = name; @visible_flag = true
+  end
+  def visible?; @visible_flag; end
+  def visible=(v); @visible_flag = v; end
+  def color; ColorRef.new('#000000'); end
+  class ColorRef; def initialize(s); @s = s; end; def to_s; @s; end; end
+end
+
+class MockMaterial
+  attr_accessor :name, :color_value, :texture_path
+  def initialize(name); @name = name; end
+  def color=(c); @color_value = c; end
+  def color; @color_value; end
+  def texture=(path); @texture_path = path; end
+  def texture
+    return nil if @texture_path.nil?
+    Struct.new(:filename).new(@texture_path)
+  end
+end
+
+class MockMaterials
+  def initialize(model); @model = model; @list = []; end
+  def to_a; @list; end
+  def add(name)
+    m = MockMaterial.new(name)
+    @list << m
+    m
+  end
+  def find
+    @list.each { |m| return m if yield(m) }
+    nil
+  end
+end
+
+class MockPage
+  attr_accessor :name
+  def initialize(name); @name = name; end
+end
+
+class MockPages
+  def initialize(model); @model = model; @list = []; @selected = nil; end
+  def to_a; @list; end
+  def add(name); p = MockPage.new(name); @list << p; p; end
+  def find
+    @list.each { |p| return p if yield(p) }
+    nil
+  end
+  def selected_page; @selected; end
+  def selected_page=(p); @selected = p; end
+end
+
+class MockCamera
+  attr_accessor :eye_pt, :target_pt, :up_vec, :fov_deg, :perspective_flag
+  def initialize(eye = nil, target = nil, up = nil, perspective = true, fov = 35.0)
+    @eye_pt = eye || Geom::Point3d.new(10, 10, 10)
+    @target_pt = target || Geom::Point3d.new(0, 0, 0)
+    @up_vec = up || Geom::Vector3d.new(0, 0, 1)
+    @perspective_flag = perspective
+    @fov_deg = fov
+  end
+  def eye; @eye_pt; end
+  def target; @target_pt; end
+  def up; @up_vec; end
+  def fov; @fov_deg; end
+  def perspective?; @perspective_flag; end
+end
+
+class MockView
+  attr_accessor :camera_obj
+  def initialize; @camera_obj = MockCamera.new; end
+  def camera; @camera_obj; end
+  def camera=(c); @camera_obj = c; end
+  def zoom_extents; true; end
+  def write_image(path, w = 0, h = 0, antialias = false)
+    File.write(path.to_s, "PNG-mock")
+    true
+  end
+end
+
+class MockSelection
+  attr_accessor :list
+  def initialize; @list = []; end
+  def length; @list.length; end
+  def to_a; @list; end
+  def clear; @list.clear; end
+  def add(e); @list << e; end
+end
+
+# ------------------------------------------------------------------
+# Modelo mock
+# ------------------------------------------------------------------
+
+class MockModel
+  attr_accessor :title, :path_str, :description, :layers_list, :active_layer_name,
+                :selection, :pages, :materials, :definitions_list,
+                :events, :modified_flag, :root_entities, :view_obj, :options_hash
+
+  def initialize
+    @title = 'Modelo sin título'
+    @path_str = ''
+    @description = ''
+    @layers_list = MockModel.layers_array_init([MockLayer.new('Layer0')])
+    @active_layer_name = 'Layer0'
+    @selection = MockSelection.new
+    @pages = MockPages.new(self)
+    @materials = MockMaterials.new(self)
+    @definitions_list = []
+    @events = []
+    @modified_flag = false
+    @root_entities = MockEntities.new(self)
+    @view_obj = MockView.new
+    @options_hash = {
+      'UnitsOptions' => {
+        'LengthUnit' => 1, 'LengthPrecision' => 0.0,
+        'LengthUnitConversion' => 1.0, 'LengthFormat' => 0
+      }
+    }
+  end
+
+  def entities; @root_entities; end
+  def active_view; @view_obj; end
+  def path; @path_str; end
+  def modified?; @modified_flag; end
+  def layers; @layers_list; end
+  def options; @options_hash; end
+
+  # layers del mock: es un Array; añadir .add y .remove como en la API real.
+  def self.layers_array_init(list)
+    list.define_singleton_method(:add) do |name|
+      l = MockLayer.new(name)
+      self << l
+      l
+    end
+    list.define_singleton_method(:remove) do |layer|
+      delete(layer)
+    end
+    list
+  end
+  def active_layer; find_layer(@active_layer_name); end
+  def active_layer=(l); @active_layer_name = l.respond_to?(:name) ? l.name : l; end
+  def find_layer(name); @layers_list.find { |l| l.name == name }; end
+
+  def definitions
+    defs = @definitions_list
+    defs.define_singleton_method(:find) { |&b| self.each { |d| return d if b.call(d) }; nil } unless defs.respond_to?(:find)
+    defs
+  end
+
+  def add_definition(name)
+    d = MockComponentDefinition.new(self, name || unique_def_name('Definition'))
+    @definitions_list << d
+    d
+  end
+
+  def unique_def_name(base)
+    i = 1
+    name = base
+    while @definitions_list.any? { |d| d.name == name }
+      name = "#{base} #{i}"; i += 1
+    end
+    name
+  end
+
+  def log_event(type, data = {})
+    @events << { type: type, data: data }
+    @modified_flag = true
+  end
+
+  def remove_entity(e)
+    @root_entities.list.delete(e)
+    log_event(:erase, entityID: e.entityID)
+  end
+
+  def start_operation(name, disable_ui = false); true; end
+  def commit_operation; true; end
+  def abort_operation; true; end
+  def import(path); File.exist?(path); end
+  def export(path, options = nil)
+    File.write(path, 'export-mock') if File.writable?(File.dirname(path) || '.')
+    true
+  end
+  def save; @modified_flag = false; true; end
+  def save_as(path); @path_str = path; @modified_flag = false; true; end
+end
+
+# ------------------------------------------------------------------
+# Módulos Sketchup / UI
+# ------------------------------------------------------------------
+
+module Sketchup
+  # Alias de las clases mock a los nombres que usa la API real.
+  Group = MockGroup
+  Face = MockFace
+  Edge = MockEdge
+  Entity = MockEntity
+  Image = MockText
+  ComponentInstance = MockComponentInstance
+  ComponentDefinition = MockComponentDefinition
+  Camera = MockCamera
+
+  class Color
+    attr_reader :r, :g, :b
+    def initialize(*args)
+      if args.length == 3
+        @r, @g, @b = args.map(&:to_i)
+      elsif args.length == 1 && args[0].is_a?(String)
+        s = args[0].delete('#')
+        if s.length == 6
+          @r = s[0, 2].to_i(16); @g = s[2, 2].to_i(16); @b = s[4, 2].to_i(16)
+        else
+          @r = @g = @b = 0
+        end
+      else
+        @r = @g = @b = 0
+      end
+    end
+    def to_s; format('#%02x%02x%02x', @r, @g, @b); end
+  end
+
+  def self.active_model; $mock_model; end
+  def self.version; '2026.0'; end
+  def self.template=(t); end
+  def self.open_file(path); File.exist?(path) ? $mock_model : nil; end
+  def self.read_default(section, key); $defaults[[section, key]]; end
+  def self.write_default(section, key, value); $defaults[[section, key]] = value; end
+  def self.send_action(id); true; end
+end
+
+module UI
+  def self.messagebox(msg, type = 0); $ui_messages << msg; end
+  def self.inputbox(prompts, defaults, title); [defaults[0].to_s]; end
+  def self.menu(name); MockMenu.new; end
+  def self.start_timer(interval, repeat = false, &block)
+    # Sin hilo principal de UI: sondear la cola con un hilo propio.
+    if repeat
+      Thread.new { loop { sleep interval; block.call } }
+    else
+      Thread.new { sleep interval; block.call }
+    end
+  end
+  def self.stop_timer(id); id.kill if id.respond_to?(:kill); end
+  def self.savepanel(title, dir, filename); File.join(dir, filename); end
+end
+
+class MockMenu
+  def add_submenu(name); self; end
+  def add_item(name, &block); block; end
+  def add_separator; end
+end
+
+class SketchupExtension
+  def initialize(name, path); end
+  def description=(d); end
+  def version=(v); end
+  def creator=(c); end
+  def copyright=(c); end
+end
+
+def Sketchup.register_extension(ext, enable); true; end
+
+$mock_model = MockModel.new
+$defaults = {}
+$ui_messages = []
+
+# ------------------------------------------------------------------
+# Cargar el plugin real y arrancar el servidor TCP
+# ------------------------------------------------------------------
+
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'json_min')
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands')
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands_geometry')
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands_scene')
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'server')
+
+port = ARGV[0] ? ARGV[0].to_i : SketchupMCP::DEFAULT_PORT + 1
+server = SketchupMCP::Server.new(port)
+unless server.start
+  abort "No se pudo arrancar el servidor mock en el puerto #{port}"
+end
+puts "Mock de SketchUp escuchando en 127.0.0.1:#{port}"
+puts "Comandos disponibles: #{SketchupMCP::Commands.names.length}"
+puts "PID: #{Process.pid}"
+STDOUT.flush
+
+stop = false
+Signal.trap('INT') { stop = true }
+Signal.trap('TERM') { stop = true }
+until stop
+  sleep 0.2
+end
+server.stop
+puts 'Servidor mock detenido.'

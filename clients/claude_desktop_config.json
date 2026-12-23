@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sketchup": {
+      "command": "python",
+      "args": ["-m", "sketchup_mcp_server"],
+      "env": {
+        "SKETCHUP_MCP_PORT": "9871"
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Entornos y editores
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.swp
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Ruby
+*.gem
+.bundle/
+
+# Tests / cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Exportaciones locales de modelos
+*.skp.bak
