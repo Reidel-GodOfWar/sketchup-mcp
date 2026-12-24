@@ -29,7 +29,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 | `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 58 comandos |
 | `server/` | Servidor MCP en Python (FastMCP) — 57 herramientas, bridge TCP |
 | `clients/` | Configs listos para Claude Desktop, opencode y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 32 tests (protocolo E2E, bridge, MCP stdio) |
+| `tests/` | Mock de SketchUp en Ruby + 35 tests (carga del plugin, protocolo E2E, bridge, MCP stdio) |
 | `docs/` | Arquitectura y catálogo detallado de herramientas |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
@@ -39,7 +39,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.0.0.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.0.1.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 

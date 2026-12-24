@@ -17,8 +17,8 @@ El sistema tiene tres procesos que colaboran:
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `sketchup_mcp.rb` | Punto de entrada; registra la extensión ante SketchUp |
-| `sketchup_mcp/main.rb` | Menú *Extensiones → SketchUp MCP*, arranque, ajustes persistentes |
+| `sketchup_mcp.rb` | Punto de entrada; define `loaded?`/`mark_loaded!` y **después** registra la extensión (el registro carga `main.rb` de forma síncrona mientras este módulo aún se define — issue #1) |
+| `sketchup_mcp/main.rb` | Menú *Extensiones → SketchUp MCP*, arranque idempotente, ajustes persistentes |
 | `sketchup_mcp/server.rb` | Servidor TCP: hilos lectores + cola + poller del hilo principal |
 | `sketchup_mcp/json_min.rb` | Parser/serializador JSON propio (el Ruby de Windows no incluye `json`) |
 | `sketchup_mcp/commands.rb` | Registro de comandos + utilidades + comandos de contexto |

@@ -115,7 +115,7 @@ module SketchupMCP
 
   def self.show_about
     UI.messagebox(
-      "#{PLUGIN_NAME} v1.0.0\n\n" \
+      "#{PLUGIN_NAME} v#{VERSION}\n\n" \
       'Conecta SketchUp con modelos de IA mediante MCP ' \
       "(Model Context Protocol).\n\n" \
       "Comandos: #{Commands.names.length}\n" \
@@ -142,5 +142,12 @@ module SketchupMCP
   end
 end
 
-SketchupMCP.bootstrap unless SketchupMCP.loaded?
-SketchupMCP.mark_loaded!
+# Arranque (una sola vez). loaded?/mark_loaded! se definen en
+# sketchup_mcp.rb ANTES de Sketchup.register_extension, que carga este
+# archivo de forma síncrona mientras el módulo aún se está definiendo
+# (issue #1: NoMethodError `loaded?' en SketchUp Pro 2024).
+unless SketchupMCP.loaded?
+  SketchupMCP.mark_loaded!
+  SketchupMCP.bootstrap
+end
+

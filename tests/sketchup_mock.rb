@@ -11,6 +11,9 @@
 require 'socket'
 
 this_dir = File.dirname(__FILE__)
+# stubs/ contiene sketchup.rb y extensions.rb vacíos (el punto de entrada
+# del plugin los requiere; aquí ya definimos la API antes de cargarlo).
+$LOAD_PATH.unshift(File.join(this_dir, 'stubs'))
 $LOAD_PATH.unshift(File.join(this_dir, '..', 'plugin'))
 
 MB_OK = 0
@@ -590,35 +593,64 @@ class MockMenu
 end
 
 class SketchupExtension
-  def initialize(name, path); end
+  attr_reader :load_path
+  def initialize(name, path); @load_path = path; end
   def description=(d); end
   def version=(v); end
   def creator=(c); end
   def copyright=(c); end
 end
 
-def Sketchup.register_extension(ext, enable); true; end
+# Reproduce el comportamiento REAL de SketchUp: register_extension carga
+# el punto de entrada de la extensión DE FORMA SÍNCRONA cuando está
+# habilitada (extensions.rb:197 → require → main.rb), igual que muestra
+# el backtrace del issue #1. Así el mock detecta regresiones en el orden
+# de definición del módulo.
+def Sketchup.register_extension(ext, enable)
+  return true unless enable
+  require(ext.load_path)
+  true
+end
 
 $mock_model = MockModel.new
 $defaults = {}
 $ui_messages = []
 
 # ------------------------------------------------------------------
-# Cargar el plugin real y arrancar el servidor TCP
+# Cargar el plugin real POR SU PUNTO DE ENTRADA (sketchup_mcp.rb), igual
+# que hace SketchUp. Así el mock ejercita la cadena completa de carga
+# (register_extension → main.rb → bootstrap) y detecta regresiones en el
+# orden de definición del módulo (issue #1: NoMethodError `loaded?`).
 # ------------------------------------------------------------------
 
-require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'json_min')
-require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands')
-require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands_geometry')
-require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'commands_scene')
-require File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'server')
+$mock_port = ARGV[0] ? ARGV[0].to_i : 9872
+# main.rb arranca el servidor con el puerto guardado; forzamos el nuestro.
+$defaults[['sketchup_mcp', 'port']] = $mock_port
 
-port = ARGV[0] ? ARGV[0].to_i : SketchupMCP::DEFAULT_PORT + 1
-server = SketchupMCP::Server.new(port)
-unless server.start
-  abort "No se pudo arrancar el servidor mock en el puerto #{port}"
+require File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
+
+unless SketchupMCP.loaded?
+  abort 'ERROR: el plugin no terminó de cargar (bootstrap no ejecutado).'
 end
-puts "Mock de SketchUp escuchando en 127.0.0.1:#{port}"
+
+# Idempotencia: re-ejecutar el punto de entrada (p. ej. `load` manual desde
+# la consola Ruby) no debe duplicar el arranque ni romper el estado
+# (guard de EXTENSION_LOADER + flag @loaded).
+begin
+  saved = $VERBOSE
+  $VERBOSE = nil # silenciar warnings de constantes ya definidas
+  load File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
+  $VERBOSE = saved
+rescue StandardError => e
+  abort "ERROR: la re-carga del punto de entrada falló: #{e.class}: #{e.message}"
+end
+abort 'ERROR: el estado de carga se perdió tras re-cargar.' unless SketchupMCP.loaded?
+
+server = SketchupMCP.server
+unless server && server.running && server.port == $mock_port
+  abort "ERROR: el servidor del plugin no está activo en el puerto #{$mock_port}."
+end
+puts "Mock de SketchUp escuchando en 127.0.0.1:#{server.port}"
 puts "Comandos disponibles: #{SketchupMCP::Commands.names.length}"
 puts "PID: #{Process.pid}"
 STDOUT.flush
