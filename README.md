@@ -86,6 +86,44 @@ La IA ve la lista de herramientas con sus descripciones y decide qué llamar; t�
 - `execute_ruby` da acceso total a la Ruby API: úsalo solo con clientes de confianza.
 - Las operaciones se agrupan como operaciones deshacibles; Ctrl+Z revierte cualquier cambio.
 
+### Firma digital (eliminar el aviso de «extensión sin firma»)
+
+Este repositorio distribuye el `.rbz` por GitHub, por lo que SketchUp lo
+muestra como *unsigned / sin firmar*. Eso es solo un aviso: con la política
+de carga por defecto (**Unrestricted**) la extensión instala y funciona
+igual. Para que aparezca como firmada hay que pasar por Trimble:
+
+1. **Cuenta de desarrollador**: crea una cuenta en
+   [extensions.sketchup.com](https://extensions.sketchup.com) y solicita
+   acceso de desarrollador en
+   [extensions.sketchup.com/application](https://extensions.sketchup.com/application)
+   (aprobación manual por Trimble).
+2. **Firmar sin publicar**: sube el `.rbz` al portal de firmas
+   [extensions.sketchup.com/extension/sign](https://extensions.sketchup.com/extension/sign).
+   Trimble analiza el paquete, le inyecta un archivo de firma y te devuelve
+   el `.rbz` firmado. **No es necesario publicarlo en el Extension
+   Warehouse**; la firma es un trámite separado.
+3. **Re-firmar en cada cambio**: la firma cubre el contenido exacto del
+   paquete — cualquier cambio de código exige regenerar y re-firmar el
+   `.rbz` (fuente: [Extension Encryption and Signing](https://help.sketchup.com/en/extension-warehouse/extension-encryption-and-signing)).
+
+Notas sobre el proceso:
+
+- **Estructura**: nuestro `.rbz` ya cumple lo que exige el portal
+  (un `.rb` raíz + carpeta `sketchup_mcp/`, todo `.rb` en texto plano).
+- **Cifrado opcional**: al firmar puedes cifrar los `.rb` internos
+  (formato `.rbe`). El `.rb` raíz nunca se cifra, y el código tendría que
+  migrar a `Sketchup.require` para cargar archivos cifrados. Para un
+  proyecto MIT abierto no tiene sentido; firma sin cifrar.
+- **Políticas de carga** (Window → Preferences → Extensions):
+  - *Unrestricted* (por defecto): cargan todas, firmadas o no.
+  - *Approve Unidentified Extensions*: las firmadas cargan solas; las sin
+    firma piden confirmación al usuario una vez.
+  - *Identified Extensions Only*: solo cargan las firmadas — sin firma, el
+    plugin no arranca.
+- Mientras el `.rbz` no esté firmado, el aviso de instalación es normal y
+  seguro de aceptar (el código es abierto y auditable en este mismo repo).
+
 ## Desarrollo y tests
 
 ```bash
