@@ -6,21 +6,55 @@
 #   sketchup_mcp/main.rb
 #   sketchup_mcp/server.rb
 #   ... (todo lo que hay en plugin/)
+#
+# Usa `zip` si está disponible (CI/Linux/macOS) y si no recurre a Python
+# (Git Bash en Windows no incluye zip, pero sí Python, requisito del servidor).
 
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../plugin" && pwd)"
 OUT_DIR="${1:-dist}"
 NAME="sketchup_mcp_plugin"
-VERSION="1.1.0"
+VERSION="1.2.0"
 
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/${NAME}-${VERSION}.rbz"
 rm -f "$OUT"
 
+# Ruta absoluta de salida (el cd siguiente rompería una ruta relativa).
+OUT_ABS="$(cd "$OUT_DIR" && pwd)/${NAME}-${VERSION}.rbz"
+
 # El zip debe crearse desde dentro de plugin/ para que las rutas sean relativas.
 cd "$PLUGIN_DIR"
-zip -r -q "$OUT" sketchup_mcp.rb sketchup_mcp/
 
-echo "Creado: $OUT"
-unzip -l "$OUT"
+if command -v zip >/dev/null 2>&1; then
+  zip -r -q "$OUT_ABS" sketchup_mcp.rb sketchup_mcp/
+  echo "Creado: $OUT (con zip)"
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -l "$OUT_ABS"
+  fi
+else
+  python3 - "$OUT_ABS" <<'PYEOF'
+import os
+import sys
+import zipfile
+
+out = sys.argv[1]
+# El CWD ya es plugin/ (cd arriba): las rutas del zip son relativas a él.
+entries = ['sketchup_mcp.rb'] + sorted(
+    os.path.join(dirpath, name)
+    for dirpath, _dirnames, filenames in os.walk('sketchup_mcp')
+    for name in filenames
+)
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for entry in entries:
+        zf.write(entry, entry)
+        print(f'  añadido: {entry}')
+print(f'Creado: {out} (con Python)')
+with zipfile.ZipFile(out) as zf:
+    bad = zf.testzip()
+    if bad:
+        raise SystemExit(f'Entrada corrupta: {bad}')
+    print(f'Integridad OK — {len(zf.namelist())} archivos')
+PYEOF
+fi

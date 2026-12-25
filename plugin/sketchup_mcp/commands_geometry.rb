@@ -93,6 +93,33 @@ module SketchupMCP
       ents = container_entities(args)
       text = ents.add_text(args['text'], pt(args['point']))
       text.height = num(args['height'], 24.0) if args['height']
+      # Opciones de estilo (v1.2.0). font=/bold=/italic= pueden no estar
+      # implementadas en versiones antiguas de SketchUp: se ignoran con
+      # elegancia en lugar de romper el comando.
+      if args['color'] && text.respond_to?(:color=)
+        text.color = parse_color(args['color'])
+      end
+      if args['font'] && text.respond_to?(:font=)
+        begin
+          text.font = args['font'].to_s
+        rescue NotImplementedError
+          nil
+        end
+      end
+      if args.key?('bold') && text.respond_to?(:bold=)
+        begin
+          text.bold = args['bold'] == true
+        rescue NotImplementedError
+          nil
+        end
+      end
+      if args.key?('italic') && text.respond_to?(:italic=)
+        begin
+          text.italic = args['italic'] == true
+        rescue NotImplementedError
+          nil
+        end
+      end
       { type: 'text', id: text.entityID }
     end
 

@@ -9,6 +9,30 @@ antes de publicarse.
 
 Leyenda: ✅ hecho · 🔝 corto plazo (v1.2) · 🧭 mediano plazo · 💡 abierto.
 
+## ✅ v1.2.0 (hecho — 2026-12-25)
+
+Todo el corto plazo, con 58 tests nuevos (61 → 119) y un fix de protocolo
+(UTF-8) destapado por los estilos con acentos:
+
+1. **Matrices de copias**: `array_copy` lineal y `array_copy_radial`
+   (eje/centro/ángulo configurable) — columnas, vallas, escaleras, pilares.
+2. **Selección avanzada**: `select_by_type`, `select_by_layer`,
+   `select_by_bounds` (contención o intersección; entidades anidadas
+   incluidas; modo `add`).
+3. **Cotas y anotaciones**: `add_dimension` lineal y `draw_text` con
+   color/font/bold/italic.
+4. **Planos de sección**: `add_section_plane`.
+5. **Estilos y sombras**: `list_styles`/`set_style`,
+   `get_shadow_info`/`set_shadows` (hora, fecha, norte),
+   `get_rendering_options`/`set_rendering_options`.
+6. **Biblioteca de componentes**: `save_component`/`load_component`/
+   `list_component_library` sobre la carpeta Components del usuario.
+7. **Paginación de `list_entities`**: cursor `after` + `next_cursor`.
+
+Además: fix UTF-8 del protocolo (nombres con acentos/ñ comparaban false),
+tipos `text`/`dimension`/`section_plane` reconocidos, y versiones
+sincronizadas a 1.2.0 (79 comandos Ruby / 78 herramientas MCP).
+
 ## ✅ v1.1.0 (hecho)
 
 Correcciones de herramientas que fallaban (nunca rompen nada):
@@ -35,21 +59,6 @@ Calidad de interacción para modelos ligeros:
   (`inspeccionar_modelo`, `modelar_habitacion`).
 - CI en GitHub Actions (61 tests: bridge, E2E, ciclo MCP, carga del plugin).
 
-## 🔝 Corto plazo (v1.2)
-
-1. **Matrices de copias**: `array_copy(entity_id, vector, count)` lineal y
-   radial — columnas, vallas, escaleras (hoy exige N `move_entity`).
-2. **Selección avanzada**: `select_by_type`, `select_by_layer`,
-   `select_by_bounds` para operaciones masivas.
-3. **Cotas y anotaciones**: `add_dimension` (cotas lineales) y más opciones
-   de `draw_text` (color, estilo).
-4. **Planos de sección**: `add_section_plane` (cortes y alzados para
-   documentación).
-5. **Estilos y sombras**: `set_style`, `set_shadows(datetime)`,
-   `set_rendering_options` — mejorar presentaciones y capturas.
-6. **Biblioteca de componentes**: guardar/cargar definiciones en disco
-   (carpeta Components del usuario).
-7. **Paginación de `list_entities`**: cursor `after` para modelos grandes.
 
 ## 🧭 Mediano plazo
 

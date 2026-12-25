@@ -99,6 +99,10 @@ module SketchupMCP
         { type: 'edge', id: entity.entityID }
       elsif entity.is_a?(Sketchup::Face)
         { type: 'face', id: entity.entityID }
+      elsif defined?(Sketchup::Dimension) && entity.is_a?(Sketchup::Dimension)
+        { type: 'dimension', id: entity.entityID }
+      elsif defined?(Sketchup::SectionPlane) && entity.is_a?(Sketchup::SectionPlane)
+        { type: 'section_plane', id: entity.entityID }
       else
         { type: entity.class.name.split('::').last.downcase, id: entity.entityID }
       end
@@ -163,9 +167,22 @@ module SketchupMCP
       parent = args['parent'] ? find_entity(args['parent']) : Sketchup.active_model
       ents = parent.respond_to?(:entities) ? parent.entities : Sketchup.active_model.entities
       limit = args['limit'] ? args['limit'].to_i : 200
-      items = []
-      ents.to_a.first(limit).each do |e|
-        items << {
+      raise ArgumentError, 'limit debe ser >= 1' if limit < 1
+      total = ents.to_a.length
+      remaining = ents.to_a
+      if args['after']
+        cursor = args['after'].to_i
+        idx = remaining.index { |e| eid(e) == cursor }
+        if idx.nil?
+          raise ArgumentError,
+                "El cursor 'after' (#{cursor}) no existe en este contenedor " \
+                '(¿cambió el modelo? vuelve a listar desde el principio)'
+        end
+        remaining = remaining[(idx + 1)..] || []
+      end
+      page = remaining.first(limit)
+      items = page.map do |e|
+        {
           id: eid(e),
           type: entity_type_name(e),
           name: entity_name_safe(e),
@@ -174,7 +191,13 @@ module SketchupMCP
           layer: e.respond_to?(:layer) ? e.layer.name : nil
         }
       end
-      { entities: items, total: ents.to_a.length, truncated: ents.to_a.length > limit }
+      more = remaining.length > limit
+      {
+        entities: items,
+        total: total,
+        truncated: more,
+        next_cursor: more && !page.empty? ? eid(page.last) : nil
+      }
     end
 
     def entity_type_name(e)
@@ -182,6 +205,9 @@ module SketchupMCP
       elsif e.is_a?(Sketchup::ComponentInstance) then 'component_instance'
       elsif e.is_a?(Sketchup::Face) then 'face'
       elsif e.is_a?(Sketchup::Edge) then 'edge'
+      elsif defined?(Sketchup::Text) && e.is_a?(Sketchup::Text) then 'text'
+      elsif defined?(Sketchup::Dimension) && e.is_a?(Sketchup::Dimension) then 'dimension'
+      elsif defined?(Sketchup::SectionPlane) && e.is_a?(Sketchup::SectionPlane) then 'section_plane'
       elsif e.is_a?(Sketchup::Image) then 'image'
       elsif e.respond_to?(:typename) then e.typename.downcase
       else e.class.name.split('::').last.downcase
@@ -256,3 +282,4 @@ end
 require File.join(File.dirname(__FILE__), 'commands_geometry')
 require File.join(File.dirname(__FILE__), 'commands_scene')
 require File.join(File.dirname(__FILE__), 'commands_extras')
+require File.join(File.dirname(__FILE__), 'commands_v12')

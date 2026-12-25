@@ -10,7 +10,7 @@ require 'extensions.rb'
 module SketchupMCP
   PLUGIN_ROOT = File.dirname(__FILE__).freeze
   PLUGIN_NAME = 'SketchUp MCP'.freeze
-  VERSION = '1.1.0'.freeze
+  VERSION = '1.2.0'.freeze
 
   # ------------------------------------------------------------------
   # Información del desarrollador (se muestra en «Acerca de» y en el
@@ -48,7 +48,8 @@ module SketchupMCP
     )
     EXTENSION_LOADER.description =
       'Conecta SketchUp con modelos de IA mediante MCP (Model Context Protocol). ' \
-      'Servidor TCP local + 63 comandos de modelado, batch atómico y follow me.'
+      'Servidor TCP local + 79 comandos: modelado, matrices de copias, selección ' \
+      'avanzada, cotas, secciones, estilos, sombras y biblioteca de componentes.'
     EXTENSION_LOADER.version = VERSION
     EXTENSION_LOADER.creator = DEVELOPER
     EXTENSION_LOADER.copyright = '© 2026 Reidel Alcantara — MIT License'

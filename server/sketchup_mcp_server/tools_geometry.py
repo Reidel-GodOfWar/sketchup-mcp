@@ -44,17 +44,28 @@ def get_model_stats() -> dict[str, Any]:
 
 
 @mcp.tool
-def list_entities(parent: dict | None = None, limit: int = 200) -> dict[str, Any]:
-    """Lista las entidades del modelo (o de un contenedor dado).
+def list_entities(
+    parent: dict | None = None,
+    limit: int = 200,
+    after: int | None = None,
+) -> dict[str, Any]:
+    """Lista las entidades del modelo (o de un contenedor dado), paginada.
+
+    Para modelos grandes: pide páginas con `limit` y pasa el `next_cursor`
+    devuelto como `after` en la llamada siguiente hasta que next_cursor
+    sea null.
 
     Args:
         parent: Referencia al contenedor ({type:'model'|'group'|'component', ...}).
                 None = modelo raíz.
         limit: Máximo de entidades a devolver (por defecto 200).
+        after: entityID de la última entidad de la página anterior (cursor).
     """
     args: dict[str, Any] = {"limit": limit}
     if parent is not None:
         args["parent"] = parent
+    if after is not None:
+        args["after"] = after
     return bridge.call("list_entities", args)
 
 
@@ -228,20 +239,36 @@ def draw_text(
     point: list[float] | dict,
     text: str,
     height: float | None = None,
+    color: str | list[int] | None = None,
+    font: str | None = None,
+    bold: bool | None = None,
+    italic: bool | None = None,
     unit: str | None = None,
 ) -> dict[str, Any]:
-    """Añade una etiqueta de texto 3D en un punto.
+    """Añade una etiqueta de texto 3D en un punto, con estilo opcional.
 
     Args:
         point: Posición [x, y, z].
         text: Contenido del texto.
         height: Altura del texto (opcional).
+        color: Color del texto: '#RRGGBB', nombre CSS o [r, g, b] (0-255).
+        font: Nombre de la fuente, p. ej. 'Arial'.
+        bold: True para negrita.
+        italic: True para cursiva.
         unit: Unidad de las medidas.
     """
     factor = unit_factor(unit)
     args: dict[str, Any] = {"point": to_point(point, factor), "text": text}
     if height is not None:
         args["height"] = to_len(height, factor)
+    if color is not None:
+        args["color"] = color
+    if font is not None:
+        args["font"] = font
+    if bold is not None:
+        args["bold"] = bold
+    if italic is not None:
+        args["italic"] = italic
     return bridge.call("draw_text", args)
 
 

@@ -40,8 +40,11 @@ module Geom
       @x = x.to_f; @y = y.to_f; @z = z.to_f
     end
     def to_a; [@x, @y, @z]; end
+    def length
+      Math.sqrt(@x**2 + @y**2 + @z**2)
+    end
     def normalize
-      len = Math.sqrt(@x**2 + @y**2 + @z**2)
+      len = length
       len > 0 ? Vector3d.new(@x / len, @y / len, @z / len) : Vector3d.new(0, 0, 0)
     end
     def inspect; "Vector3d(#{@x}, #{@y}, #{@z})"; end
@@ -84,6 +87,24 @@ module Geom
       t
     end
 
+    # Composición: (a * b) aplica b primero y luego a (como la API real).
+    # Layout del mock: elemento (i, j) en tarray[j*4 + i] (column-major).
+    def *(other)
+      a = @tarray
+      b = other.tarray
+      r = Transformation.new
+      4.times do |i|
+        4.times do |j|
+          sum = 0.0
+          4.times do |k|
+            sum += a[k * 4 + i] * b[j * 4 + k]
+          end
+          r.tarray[j * 4 + i] = sum
+        end
+      end
+      r
+    end
+
     # Escalas por eje (las usa get_entity_info; en la API real existen).
     def xscale; Math.sqrt(@tarray[0]**2 + @tarray[4]**2 + @tarray[8]**2); end
     def yscale; Math.sqrt(@tarray[1]**2 + @tarray[5]**2 + @tarray[9]**2); end
@@ -93,7 +114,21 @@ module Geom
   class BoundingBox
     attr_reader :min, :max
     def initialize
-      @min = Point3d.new; @max = Point3d.new
+      @min = Point3d.new
+      @max = Point3d.new
+      @empty = true
+    end
+    def empty?; @empty; end
+    def add(pt)
+      if @empty
+        @min = Point3d.new(pt.x, pt.y, pt.z)
+        @max = Point3d.new(pt.x, pt.y, pt.z)
+        @empty = false
+      else
+        @min = Point3d.new([@min.x, pt.x].min, [@min.y, pt.y].min, [@min.z, pt.z].min)
+        @max = Point3d.new([@max.x, pt.x].max, [@max.y, pt.y].max, [@max.z, pt.z].max)
+      end
+      self
     end
   end
 end
@@ -143,6 +178,9 @@ class MockEdge < MockEntity
     dy = @end_pt.y - @start_pt.y
     dz = @end_pt.z - @start_pt.z
     Math.sqrt(dx**2 + dy**2 + dz**2)
+  end
+  def bounds
+    Geom::BoundingBox.new.add(@start_pt).add(@end_pt)
   end
 
   class VertexRef
@@ -204,6 +242,11 @@ class MockFace < MockEntity
   def offset(distance)
     @model.log_event(:offset, entityID: @entityID, distance: distance)
     MockFace.new(@model, @vertex_pts.dup)
+  end
+  def bounds
+    b = Geom::BoundingBox.new
+    @vertex_pts.each { |p| b.add(p) }
+    b
   end
 end
 
@@ -288,18 +331,58 @@ class MockEntities
     @model.log_event(:transform, entities: entities.map(&:entityID))
     true
   end
+
+  def add_dimension_linear(start_pt, end_pt, offset_vector)
+    d = MockDimension.new(@model, start_pt, end_pt, offset_vector)
+    @list << d
+    d
+  end
+
+  def add_section_plane(point, vector)
+    sp = MockSectionPlane.new(@model, point, vector)
+    @list << sp
+    sp
+  end
+end
+
+class MockDimension < MockEntity
+  attr_accessor :start_pt, :end_pt, :offset_vec
+  def initialize(model, s, e, off)
+    super(model)
+    @start_pt = s; @end_pt = e; @offset_vec = off
+  end
+end
+
+class MockSectionPlane < MockEntity
+  attr_accessor :point, :normal_vec
+  def initialize(model, point, vector)
+    super(model)
+    @point = point
+    @normal_vec = vector
+  end
 end
 
 class MockText < MockEntity
-  attr_accessor :text, :position, :height_value
+  attr_accessor :text, :position, :height_value, :color_value, :font_name,
+                :bold_flag, :italic_flag
   def initialize(model, text, point)
     super(model)
     @text = text
     @position = point
     @height_value = 24.0
+    @bold_flag = false
+    @italic_flag = false
   end
   def height=(h); @height_value = h; end
   def height; @height_value; end
+  def color; @color_value; end
+  def color=(c); @color_value = c; end
+  def font; @font_name; end
+  def font=(f); @font_name = f; end
+  def bold; @bold_flag; end
+  def bold=(b); @bold_flag = b; end
+  def italic; @italic_flag; end
+  def italic=(i); @italic_flag = i; end
 end
 
 class MockGroup < MockEntity
@@ -311,8 +394,12 @@ class MockGroup < MockEntity
     @transformation = Geom::Transformation.new
   end
   def typename; 'Group'; end
+  # SU 2020.1+: los grupos tienen definición (la usan las matrices de copias).
+  def definition
+    @definition ||= @model.add_definition("Group #{@entityID}")
+  end
   def to_component
-    defn = @model.add_definition(@name.to_s.empty? ? 'Group' : @name)
+    defn = @definition || @model.add_definition(@name.to_s.empty? ? 'Group' : @name)
     @model.log_event(:to_component, name: defn.name)
     defn
   end
@@ -328,6 +415,12 @@ class MockComponentDefinition
   end
   def entities; @entities ||= MockEntities.new(@model); end
   def image?; false; end
+  def save_as(path)
+    File.write(path.to_s, "component-mock:#{@name}")
+    true
+  rescue StandardError
+    false
+  end
 end
 
 class MockComponentInstance < MockEntity
@@ -386,6 +479,56 @@ end
 class MockPage
   attr_accessor :name
   def initialize(name); @name = name; end
+end
+
+class MockStyle
+  attr_accessor :name
+  def initialize(name); @name = name; end
+end
+
+class MockStyles
+  include Enumerable
+  def initialize
+    @list = [MockStyle.new('Estilo arquitectónico'),
+             MockStyle.new('Líneas gruesas'),
+             MockStyle.new('Plano azul')]
+    @selected = @list.first
+  end
+  def each(&block); @list.each(&block); end
+  def length; @list.length; end
+  def selected_style; @selected; end
+  def selected_style=(s); @selected = s; end
+end
+
+class MockShadowInfo
+  def initialize
+    @h = {
+      'ShadowsOn' => false,
+      'DisplayOnAllFaces' => true,
+      'DisplayOnGroundPlane' => false,
+      'TimeSeconds' => 12.0 * 3600,
+      'NorthAngle' => 0.0,
+      'SunJanuary1' => Time.local(2026, 1, 1, 12, 0, 0)
+    }
+  end
+  def [](k); @h[k]; end
+  def []=(k, v); @h[k] = v; end
+  def each_pair(&block); @h.each_pair(&block); end
+  def has_key?(k); @h.key?(k); end
+end
+
+class MockRenderingOptions
+  def initialize
+    @h = {
+      'RenderMode' => 0,
+      'DisplayInstanceAxes' => false,
+      'DrawGround' => true,
+      'DrawSilhouettes' => true
+    }
+  end
+  def [](k); @h[k]; end
+  def []=(k, v); @h[k] = v; end
+  def each_pair(&block); @h.each_pair(&block); end
 end
 
 class MockPages
@@ -460,13 +603,35 @@ class MockModel
     @modified_flag = false
     @root_entities = MockEntities.new(self)
     @view_obj = MockView.new
+    @styles_obj = MockStyles.new
+    @shadow_obj = MockShadowInfo.new
+    @rendering_obj = MockRenderingOptions.new
     @options_hash = {
       'UnitsOptions' => {
         'LengthUnit' => 1, 'LengthPrecision' => 0.0,
         'LengthUnitConversion' => 1.0, 'LengthFormat' => 0
       }
     }
+    _define_definitions_load(self)
   end
+
+  def _define_definitions_load(model)
+    @definitions_list.define_singleton_method(:add) do |name|
+      d = MockComponentDefinition.new(model, name)
+      self << d
+      d
+    end
+    @definitions_list.define_singleton_method(:load_from_file) do |path|
+      raise ArgumentError, "El archivo no existe: #{path}" unless File.exist?(path)
+      d = MockComponentDefinition.new(model, File.basename(path.to_s, '.skp'))
+      self << d
+      d
+    end
+  end
+
+  def styles; @styles_obj; end
+  def shadow_info; @shadow_obj; end
+  def rendering_options; @rendering_obj; end
 
   def entities; @root_entities; end
   def active_view; @view_obj; end
@@ -551,6 +716,9 @@ module Sketchup
   Edge = MockEdge
   Entity = MockEntity
   Image = MockText
+  Text = MockText
+  Dimension = MockDimension
+  SectionPlane = MockSectionPlane
   ComponentInstance = MockComponentInstance
   ComponentDefinition = MockComponentDefinition
   Camera = MockCamera
@@ -581,6 +749,12 @@ module Sketchup
   def self.read_default(section, key); $defaults[[section, key]]; end
   def self.write_default(section, key, value); $defaults[[section, key]] = value; end
   def self.send_action(id); true; end
+  def self.find_support_file(name)
+    return nil unless name.to_s.downcase == 'components'
+    dir = File.join(Dir.tmpdir, 'sketchup_mcp_mock_components')
+    Dir.mkdir(dir) unless Dir.exist?(dir)
+    dir
+  end
 end
 
 module UI

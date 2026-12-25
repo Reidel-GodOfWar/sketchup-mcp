@@ -8,31 +8,37 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐   TCP local    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  JSON-lines    │  (dentro de         │
-│                  │                 │  62 herramientas  │  :9871         │   SketchUp Pro)     │
+│                  │                 │  78 herramientas  │  :9871         │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
 ## Qué puede hacer
 
-- **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos.
+- **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos con estilo (color, fuente, negrita).
 - **Extrusión y edición**: push/pull, offset, mover, rotar, escalar, reflejar, borrar.
-- **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades.
+- **Matrices de copias**: `array_copy` lineal y `array_copy_radial` radial — columnas, vallas, escaleras o pilares alrededor de una mesa en un solo paso.
+- **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades, selección masiva por tipo, capa o caja 3D.
 - **Barridos y lotes**: `follow_me` para perfiles barridos (tuberías, molduras,
   barandillas) y `run_batch` para ejecutar varios comandos en una sola
   llamada atómica (un solo paso de deshacer).
+- **Documentación**: cotas lineales (`add_dimension`), planos de sección
+  (`add_section_plane`) y textos anotados — plantas, cortes y alzados.
+- **Presentación**: estilos visuales (`set_style`), sombras solares por
+  hora/fecha/norte (`set_shadows`) y opciones de renderizado.
+- **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 62 herramientas.
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 78 herramientas.
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 63 comandos |
-| `server/` | Servidor MCP en Python (FastMCP) — 62 herramientas, bridge TCP |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 79 comandos |
+| `server/` | Servidor MCP en Python (FastMCP) — 78 herramientas, bridge TCP |
 | `clients/` | Configs listos para Claude Desktop, opencode y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 61 tests (carga del plugin, protocolo E2E, bridge, MCP stdio, novedades v1.1.0) |
+| `tests/` | Mock de SketchUp en Ruby + 119 tests (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0 y v1.2.0) |
 | `docs/` | Arquitectura y catálogo detallado de herramientas |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
@@ -42,7 +48,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.1.0.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.2.0.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 
@@ -78,6 +84,12 @@ Con el plugin activo, simplemente conversa con tu IA:
 > - "Muestra el contexto del modelo" → `get_context`
 > - "Dibuja un rectángulo de 6×4 m y extrúyelo 3 m" → `draw_rectangle` + `push_pull`
 > - "Crea una capa 'Mobiliario' y mueve la silla ahí" → `add_layer` + `set_entity_layer`
+> - "Crea un poste y repítelo 8 veces cada 2 m" → `add_group` + `array_copy`
+> - "Pon 12 columnas alrededor de la piscina" → `array_copy_radial`
+> - "Selecciona todos los muebles de la capa Mobiliario" → `select_by_layer`
+> - "Pon cotas al frente de la casa y un corte a media altura" → `add_dimension` + `add_section_plane`
+> - "Activa las sombras de un atardecer de junio" → `set_shadows`
+> - "Guarda esa silla como componente para reutilizarla" → `save_component`
 > - "Exporta el modelo a STL en el escritorio" → `export_model`
 > - "Dame una captura de la vista actual" → `get_view_screenshot`
 > - "Haz un tubo: barre ese perfil circular por este camino" → `follow_me`
@@ -150,7 +162,10 @@ Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué c
 
 61 tests cubren el protocolo JSON-lines, la conversión de unidades, el ciclo MCP
 completo (initialize / tools/list / tools/call, recursos y prompts), la carga del
-plugin y las novedades de v1.1.0 (fixes, batch, follow me).
+plugin y las novedades de v1.1.0 (fixes, batch, follow me) — la suite completa
+son 119 con las novedades de v1.2.0 (matrices, selección avanzada, cotas,
+secciones, estilos, sombras, render, biblioteca de componentes, paginación y
+regresión UTF-8).
 
 ## Limitaciones actuales
 

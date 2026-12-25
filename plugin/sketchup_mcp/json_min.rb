@@ -20,6 +20,13 @@ module SketchupMCP
     # ------------------------------------------------------------------
 
     def parse(text)
+      # JSON es UTF-8 por especificación. Las líneas llegan de un socket TCP
+      # con codificación BINARY (ASCII-8BIT): si no se fuerza UTF-8, los
+      # caracteres no-ASCII producen strings BINARY que nunca comparan
+      # iguales (String#== exige la misma codificación con bytes altos) y
+      # rompen la interpolación con literales UTF-8 (CompatibilityError).
+      text = text.to_s.dup
+      text.force_encoding(Encoding::UTF_8) unless text.encoding == Encoding::UTF_8
       @scanner = text
       @pos = 0
       value = parse_value

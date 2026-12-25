@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-62 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+78 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
@@ -12,7 +12,7 @@ puntos son `[x, y, z]` o `{x, y, z}`.
 | `ping` | Comprueba la conexión y mide la latencia |
 | `get_context` | Nombre, ruta, unidades, capas, recuentos del modelo |
 | `get_model_stats` | Entidades por tipo (nivel superior y anidadas) |
-| `list_entities(parent?, limit?)` | Lista entidades del modelo o de un contenedor |
+| `list_entities(parent?, limit?, after?)` | Lista entidades (paginada: pasa `next_cursor` como `after`) |
 | `get_entity_info(entity_id)` | Detalles: bounds, vértices, área, transformación... |
 
 ## Dibujo 2D
@@ -25,7 +25,7 @@ puntos son `[x, y, z]` o `{x, y, z}`.
 | `draw_circle(center, radius, segments?, normal?)` | Círculo con cara |
 | `draw_arc(center, radius, start_angle, end_angle, ...)` | Arco (radianes) |
 | `draw_polygon(center, radius, sides, normal?)` | Polígono regular |
-| `draw_text(point, text, height?)` | Etiqueta de texto 3D |
+| `draw_text(point, text, height?, color?, font?, bold?, italic?)` | Etiqueta de texto 3D con estilo |
 
 ## Sólidos primitivos
 
@@ -85,6 +85,9 @@ puntos son `[x, y, z]` o `{x, y, z}`.
 | `get_selection()` | Entidades seleccionadas |
 | `select_entities(entity_ids)` | Seleccionar (reemplaza) |
 | `clear_selection()` | Limpiar selección |
+| `select_by_type(type, add?)` | Selecciona todas las de un tipo (incluidas anidadas) |
+| `select_by_layer(layer, add?)` | Selecciona todas las de una capa |
+| `select_by_bounds(min, max, partial?, add?)` | Selecciona las de una caja 3D (contenidas o que intersectan) |
 
 ## Cámara y vista
 
@@ -144,6 +147,66 @@ Notas:
   siguiente intento.
 - Recursos MCP: `sketchup://context` y `sketchup://versions`.
   Prompts MCP: `inspeccionar_modelo` y `modelar_habitacion`.
+
+## Novedades v1.2.0
+
+### Matrices de copias
+
+| Herramienta | Descripción |
+| --- | --- |
+| `array_copy(entity_id, vector, count, unit?)` | Copias en línea recta: columnas, vallas, escaleras |
+| `array_copy_radial(entity_id, count, axis?, center?, total_angle?, unit?)` | Copias girando alrededor de un eje: pilares, dientes de engranaje |
+
+Notas: solo grupos y componentes (la Ruby API no permite copiar geometría
+suelta); las copias de grupos se insertan como instancias de componente con
+la misma geometría; `count` es el número de copias sin contar el original
+(máx. 1000); en el radial, `total_angle` en grados (360 = círculo completo).
+
+### Selección avanzada
+
+| Herramienta | Descripción |
+| --- | --- |
+| `select_by_type(type, add?)` | Todas las entidades de un tipo: group, component_instance, face, edge, text, image, dimension, section_plane |
+| `select_by_layer(layer, add?)` | Todas las entidades de una capa (incluidas anidadas) |
+| `select_by_bounds(min, max, partial?, add?)` | Entidades dentro de una caja 3D; `partial=False` exige contención completa |
+
+Con `add=True` se acumula sobre la selección actual en vez de reemplazarla.
+
+### Cotas, secciones y anotaciones
+
+| Herramienta | Descripción |
+| --- | --- |
+| `add_dimension(start, end, offset?, unit?)` | Cota lineal entre dos puntos (offset por defecto 12 in hacia arriba) |
+| `add_section_plane(point, normal?, unit?)` | Plano de sección para cortes y alzados (normal por defecto Z) |
+
+`draw_text` gana `color` (`#RRGGBB` / nombre CSS / `[r,g,b]`), `font`,
+`bold` e `italic`.
+
+### Estilos, sombras y renderizado
+
+| Herramienta | Descripción |
+| --- | --- |
+| `list_styles()` | Estilos visuales del modelo y el activo |
+| `set_style(name)` | Aplica un estilo |
+| `get_shadow_info()` | Ajustes de sombras actuales |
+| `set_shadows(time?, date?, time_seconds?, enabled?, display_on_faces?, display_on_ground?, north_angle?)` | Configura sombras solares (`time` = 'HH:MM', `date` = 'YYYY-MM-DD') |
+| `get_rendering_options()` | Opciones de renderizado actuales |
+| `set_rendering_options(options)` | Cambia opciones por pares clave/valor; las claves inválidas se reportan en `failed` |
+
+### Biblioteca de componentes
+
+| Herramienta | Descripción |
+| --- | --- |
+| `save_component(definition, path?)` | Guarda una definición como `.skp` (por defecto en la carpeta Components del usuario) |
+| `load_component(path, position?, unit?)` | Carga un `.skp` y opcionalmente lo inserta |
+| `list_component_library(directory?)` | Lista los `.skp` de la biblioteca (con subcarpetas) |
+
+### Paginación de `list_entities`
+
+`list_entities` acepta `after` (el `next_cursor` de la página anterior) y
+devuelve `next_cursor` mientras queden entidades — imprescindible en
+modelos grandes. Los tipos `text`, `dimension` y `section_plane` ahora se
+listan correctamente.
 
 ## Ejemplos de invocación (lo que ve la IA)
 

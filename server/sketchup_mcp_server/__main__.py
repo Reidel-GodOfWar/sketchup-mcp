@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import tools_geometry  # noqa: F401
     from . import tools_scene  # noqa: F401
     from . import tools_extras  # noqa: F401
+    from . import tools_v12  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":
