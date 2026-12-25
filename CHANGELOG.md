@@ -4,6 +4,28 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.6.1] — 2026-12-26
+
+Mantenimiento de cadena de suministro. Sin cambios en el plugin Ruby;
+el servidor pasa a fastmcp 4.1.8. Instalable encima de v1.6.0.
+
+### Cambiado
+
+- **fastmcp 3.2.0 → 4.1.8** (Dependabot, PR #3): cierra
+  GHSA-7xgj-8392-5q4r y elimina la única ignorancia de vulnerabilidad
+  documentada (`--ignore-vuln` en CI). La migración a 3.4.10+ planificada
+  en el ROADMAP resultó sin fricción: una sonda del formato en el cable
+  verificó que `content` (JSON idéntico byte a byte) y
+  `structuredContent` (misma estructura) no cambian para las 92
+  herramientas, y la suite completa (263 tests) pasó bajo ambas versiones.
+- **actions/checkout v4 → v7** y **actions/setup-python v5 → v7** en
+  `ci.yml` y `release.yml` (Dependabot, PRs #1 y #2).
+
+### Eliminado
+
+- `--ignore-vuln GHSA-7xgj-8392-5q4r` del paso pip-audit de CI: con
+  4.1.8 ya no aplica; cualquier hallazgo nuevo rompe el CI.
+
 ## [1.6.0] — 2026-12-26
 
 Security Foundation (Fase 1 del ROADMAP 2.0.0): **ningún transporte acepta

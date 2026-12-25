@@ -152,7 +152,7 @@ class TestMCPExtras(unittest.TestCase):
         payload = self.call_tool("get_versions", {})
         self.assertFalse(payload.get("isError", False))
         data = self.tool_json(payload)
-        self.assertEqual(data["plugin"], "1.6.0")
+        self.assertEqual(data["plugin"], "1.6.1")
 
     def test_04_run_batch_tool(self):
         payload = self.call_tool("run_batch", {"commands": [

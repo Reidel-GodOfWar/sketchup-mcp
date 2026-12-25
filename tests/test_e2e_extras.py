@@ -189,7 +189,7 @@ class TestV110NewCommands(unittest.TestCase):
 
     def test_get_versions(self):
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.6.0")
+        self.assertEqual(versions["plugin"], "1.6.1")
         self.assertIsInstance(versions["sketchup"], str)
         self.assertIsInstance(versions["ruby"], str)
 

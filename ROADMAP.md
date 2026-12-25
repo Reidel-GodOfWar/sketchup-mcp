@@ -405,9 +405,11 @@ superados y comprobados por la suite (263 tests Python + 78 Ruby):
 - Existe guía de migración — `docs/MIGRACION_V160.md` (secciones 1-8 con
   síntoma/causa/arreglo).
 
-Pendiente para la siguiente iteración de esta fase (documentado en
-`docs/SEGURIDAD.md` §7): migrar fastmcp a 3.4.10+ (structuredContent)
-para cerrar GHSA-7xgj-8392-5q4r (no aplicable mientras tanto).
+Resuelto en v1.6.1 (Dependabot, PR #3): salto directo a fastmcp 4.1.8,
+que cierra GHSA-7xgj-8392-5q4r. La adaptación de structuredContent
+prevista resultó innecesaria: una sonda del cable verificó `content` y
+`structuredContent` idénticos entre 3.2.0 y 4.1.8 (ver
+`docs/SEGURIDAD.md` §7 y CHANGELOG 1.6.1).
 
 ## 7. Fase 2 — v1.7.0: Measurement Engine
 

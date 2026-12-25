@@ -15,7 +15,15 @@ set -euo pipefail
 PLUGIN_DIR="$(cd "$(dirname "$0")/../plugin" && pwd)"
 OUT_DIR="${1:-dist}"
 NAME="sketchup_mcp_plugin"
-VERSION="1.6.0"
+# Fuente única de verdad: la versión vive en plugin/sketchup_mcp.rb y aquí
+# se lee de ella. Así el nombre del .rbz nunca se desincroniza del plugin
+# (v1.6.0 la tenía hardcodeada y se desincronizó en el sync de v1.6.1).
+VERSION="$(sed -n "s/^[[:space:]]*VERSION = '\(.*\)'\.freeze/\1/p" \
+  "$PLUGIN_DIR/sketchup_mcp.rb")"
+if [ -z "$VERSION" ]; then
+  echo "ERROR: no se pudo leer VERSION desde plugin/sketchup_mcp.rb" >&2
+  exit 1
+fi
 
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/${NAME}-${VERSION}.rbz"

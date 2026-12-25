@@ -423,7 +423,7 @@ Casos de referencia (ver tabla del corpus en `ROADMAP.md` §11.5): cubo 1 m (1 m
 ## 15. Dependencias y cadena de suministro
 
 - No añadir librerías sin explicar por qué son necesarias.
-- Fijar versiones reproducibles mediante lockfile (hoy `fastmcp>=2.0.0` queda abierto: v1.6.0).
+- Fijar versiones reproducibles mediante pin exacto (`fastmcp==4.1.8` desde v1.6.1; antes de v1.6.0 el límite era abierto).
 - Revisar licencias, mantenimiento y vulnerabilidades; auditoría automatizada de dependencias; SBOM en releases.
 - No descargar ni ejecutar código remoto desde la extensión sin consentimiento y validación.
 - Mantener el funcionamiento local básico sin servicios externos obligatorios.

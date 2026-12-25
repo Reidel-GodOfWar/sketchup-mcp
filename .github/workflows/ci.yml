@@ -43,16 +43,12 @@ jobs:
           ruby tests/test_security_v16.rb
 
       - name: Auditoría de dependencias (pip-audit)
-        # GHSA-7xgj-8392-5q4r (fastmcp 3.2.0) afecta a transforms y a la
-        # autorización PROPIA de fastmcp, que este servidor NO usa: la
-        # frontera de seguridad está en el plugin Ruby (autenticación
-        # HMAC + permisos evaluados antes de despachar). Se ignora de
-        # forma EXPLÍCITA y documentada; el salto a 3.4.10+ (que exige
-        # adaptar structuredContent) está planificado en el ROADMAP.
+        # fastmcp 4.1.8 (v1.6.1, Dependabot) cerró GHSA-7xgj-8392-5q4r
+        # que pesaba sobre 3.2.0: ya no queda ninguna ignorancia de
+        # vulnerabilidad documentada; cualquier hallazgo rompe el CI.
         run: |
           pip install --upgrade pip-audit
-          pip-audit -r server/requirements.txt --no-deps \
-            --ignore-vuln GHSA-7xgj-8392-5q4r
+          pip-audit -r server/requirements.txt --no-deps
 
       - name: Empaquetar .rbz (verificación)
         run: bash scripts/build_rbz.sh dist

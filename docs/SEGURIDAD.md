@@ -148,14 +148,15 @@ remota: herramientas `get_audit_log` / `export_audit_log` (permiso
 
 ## 7. Cadena de suministro
 
-- `fastmcp` fijado a **3.2.0** (2.14.3 tenía PYSEC-2026-2475/2476).
-  GHSA-7xgj-8392-5q4r (3.2.0) afecta a *transforms* y a la autorización
-  PROPIA de fastmcp — características que este servidor no usa; la
-  frontera es el plugin Ruby. Ignorancia **explícita y documentada** en CI
-  (`--ignore-vuln`), con la migración a 3.4.10+ (structuredContent)
-  planificada.
-- `pip-audit` en CI y en la puerta de Release; Dependabot activo
-  (pip semanal, actions mensual).
+- `fastmcp` fijado a **4.1.8** desde v1.6.1 (2.14.3 tenía
+  PYSEC-2026-2475/2476; sobre 3.2.0 pesaba GHSA-7xgj-8392-5q4r, cerrado
+  con el salto vía Dependabot). La adaptación de structuredContent que
+  se planeaba resultó innecesaria: una sonda del formato en el cable
+  verificó `content` (JSON idéntico byte a byte) y `structuredContent`
+  (misma estructura) entre 3.2.0 y 4.1.8 para las herramientas que
+  devuelven dict y str, y la suite completa pasó en ambas versiones.
+- `pip-audit` en CI (sin ignorancias vigentes desde v1.6.1); Dependabot
+  activo (pip semanal, actions mensual).
 - Cada Release publica **SBOM CycloneDX** (`sbom.cdx.json`, con el
   SHA-256 del `.rbz`) y `SHA256SUMS.txt`.
 
