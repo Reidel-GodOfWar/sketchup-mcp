@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     # Importar los módulos de herramientas registra las herramientas en mcp.
     from . import tools_geometry  # noqa: F401
     from . import tools_scene  # noqa: F401
+    from . import tools_extras  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":

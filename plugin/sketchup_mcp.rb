@@ -10,7 +10,16 @@ require 'extensions.rb'
 module SketchupMCP
   PLUGIN_ROOT = File.dirname(__FILE__).freeze
   PLUGIN_NAME = 'SketchUp MCP'.freeze
-  VERSION = '1.0.1'.freeze
+  VERSION = '1.1.0'.freeze
+
+  # ------------------------------------------------------------------
+  # Información del desarrollador (se muestra en «Acerca de» y en el
+  # Extension Manager de SketchUp).
+  # ------------------------------------------------------------------
+  DEVELOPER = 'Reidel Alcantara Castellano'.freeze
+  DEVELOPER_EMAIL = 'app.gestiondepalomar@gmail.com'.freeze
+  DEVELOPER_GITHUB = 'https://github.com/Reidel-GodOfWar'.freeze
+  REPO_URL = 'https://github.com/Reidel-GodOfWar/sketchup-mcp'.freeze
 
   # El servidor TCP escucha en 127.0.0.1 por seguridad (solo conexiones locales).
   DEFAULT_PORT = 9871
@@ -39,10 +48,10 @@ module SketchupMCP
     )
     EXTENSION_LOADER.description =
       'Conecta SketchUp con modelos de IA mediante MCP (Model Context Protocol). ' \
-      'Servidor TCP local + 58 comandos de modelado.'
+      'Servidor TCP local + 63 comandos de modelado, batch atómico y follow me.'
     EXTENSION_LOADER.version = VERSION
-    EXTENSION_LOADER.creator = 'sketchup-mcp'
-    EXTENSION_LOADER.copyright = "2026, MIT License"
+    EXTENSION_LOADER.creator = DEVELOPER
+    EXTENSION_LOADER.copyright = '© 2026 Reidel Alcantara — MIT License'
     Sketchup.register_extension(EXTENSION_LOADER, true)
   end
 end

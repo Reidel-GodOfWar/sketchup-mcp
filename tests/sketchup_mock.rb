@@ -9,6 +9,7 @@
 # Después: python test_e2e_protocol.py
 
 require 'socket'
+require 'tmpdir' # Dir.tmpdir lo usa get_view_screenshot (SketchUp real sí lo incluye)
 
 this_dir = File.dirname(__FILE__)
 # stubs/ contiene sketchup.rb y extensions.rb vacíos (el punto de entrada
@@ -82,6 +83,11 @@ module Geom
       t.tarray[14] = origin.z * (1 - sz)
       t
     end
+
+    # Escalas por eje (las usa get_entity_info; en la API real existen).
+    def xscale; Math.sqrt(@tarray[0]**2 + @tarray[4]**2 + @tarray[8]**2); end
+    def yscale; Math.sqrt(@tarray[1]**2 + @tarray[5]**2 + @tarray[9]**2); end
+    def zscale; Math.sqrt(@tarray[2]**2 + @tarray[6]**2 + @tarray[10]**2); end
   end
 
   class BoundingBox
@@ -297,11 +303,12 @@ class MockText < MockEntity
 end
 
 class MockGroup < MockEntity
-  attr_accessor :name, :entities
+  attr_accessor :name, :entities, :transformation
   def initialize(model)
     super(model)
     @name = ''
     @entities = MockEntities.new(model, self)
+    @transformation = Geom::Transformation.new
   end
   def typename; 'Group'; end
   def to_component
@@ -324,15 +331,15 @@ class MockComponentDefinition
 end
 
 class MockComponentInstance < MockEntity
-  attr_accessor :definition, :transformation
+  attr_accessor :definition, :transformation, :name
   def initialize(model, definition, transformation)
     super(model)
     @definition = definition
     @transformation = transformation
+    @name = ''
     definition.count += 1
   end
   def entities; @definition.entities; end
-  def name; ''; end
 end
 
 # ------------------------------------------------------------------
@@ -525,6 +532,12 @@ class MockModel
   end
   def save; @modified_flag = false; true; end
   def save_as(path); @path_str = path; @modified_flag = false; true; end
+  def close(_skip_close_modified_dialog = false)
+    # Igual que SketchUp real: cerrar el modelo deja activo un modelo
+    # nuevo sin título (SketchUp siempre mantiene un modelo abierto).
+    $mock_model = MockModel.new
+    true
+  end
 end
 
 # ------------------------------------------------------------------

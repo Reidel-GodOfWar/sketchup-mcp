@@ -126,8 +126,9 @@ class TestMCPOverStdio(unittest.TestCase):
         }, expected_id=2)
         tools = resp["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertGreaterEqual(len(tools), 50)
-        for expected in ("ping", "add_box", "draw_face", "execute_ruby"):
+        self.assertGreaterEqual(len(tools), 60)
+        for expected in ("ping", "add_box", "draw_face", "execute_ruby",
+                         "follow_me", "run_batch", "get_versions"):
             self.assertIn(expected, names)
 
     def test_03_tools_call_ping(self):

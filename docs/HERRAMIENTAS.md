@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-57 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+62 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
@@ -120,6 +120,30 @@ puntos son `[x, y, z]` o `{x, y, z}`.
 | --- | --- |
 | `undo()` / `redo()` | Deshacer / rehacer |
 | `execute_ruby(code)` | Ejecutar Ruby arbitrario (acceso total a la API) |
+
+## Novedades v1.1.0
+
+| Herramienta | Descripción |
+| --- | --- |
+| `follow_me(entity_id, path)` | Barre una cara a lo largo de un camino de aristas (tuberías, molduras, barandillas) |
+| `set_entity_visibility(entity_id, visible)` | Muestra/oculta una entidad sin borrarla |
+| `set_entity_name(entity_id, name)` | Renombra grupos/componentes (Outliner ordenado) |
+| `get_versions()` | Versiones de plugin, SketchUp y Ruby (diagnóstico) |
+| `run_batch(commands)` | Varios comandos en una sola llamada atómica (un solo Ctrl+Z) |
+
+Notas:
+
+- `get_view_screenshot` acepta `include_image=True` para devolver la imagen
+  en base64 (se omite si pesa > 8 MB).
+- `run_batch` usa los **nombres del protocolo del plugin** (`add_box`,
+  `draw_edge`, `move_entity`, ...), no los de las herramientas MCP, y de
+  momento no puede referenciar el resultado de un paso anterior dentro del
+  mismo lote.
+- Los errores de capas/materiales/escenas/definiciones incluyen ahora la
+  lista de opciones disponibles, para que el modelo se autocorrija en el
+  siguiente intento.
+- Recursos MCP: `sketchup://context` y `sketchup://versions`.
+  Prompts MCP: `inspeccionar_modelo` y `modelar_habitacion`.
 
 ## Ejemplos de invocación (lo que ve la IA)
 

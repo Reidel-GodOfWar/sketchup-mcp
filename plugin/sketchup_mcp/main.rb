@@ -118,8 +118,12 @@ module SketchupMCP
       "#{PLUGIN_NAME} v#{VERSION}\n\n" \
       'Conecta SketchUp con modelos de IA mediante MCP ' \
       "(Model Context Protocol).\n\n" \
+      "Desarrollador: #{DEVELOPER}\n" \
+      "Contacto: #{DEVELOPER_EMAIL}\n" \
+      "GitHub: #{DEVELOPER_GITHUB}\n" \
+      "Repositorio: #{REPO_URL}\n\n" \
       "Comandos: #{Commands.names.length}\n" \
-      'Licencia: MIT',
+      'Licencia: MIT — código abierto',
       MB_OK
     )
   end

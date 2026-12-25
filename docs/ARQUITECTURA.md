@@ -24,6 +24,7 @@ El sistema tiene tres procesos que colaboran:
 | `sketchup_mcp/commands.rb` | Registro de comandos + utilidades + comandos de contexto |
 | `sketchup_mcp/commands_geometry.rb` | Dibujo, primitivas, transformaciones |
 | `sketchup_mcp/commands_scene.rb` | Capas, materiales, componentes, cámara, escenas, archivos, Ruby |
+| `sketchup_mcp/commands_extras.rb` | v1.1.0: follow me, visibilidad/nombres, versiones y batch atómico |
 
 ### El problema del threading de SketchUp
 
@@ -60,6 +61,8 @@ Una petición por línea, una respuesta por línea:
 - `command`: nombre registrado en `Commands.register`.
 - `args`: objeto JSON plano; cada comando valida sus propios argumentos.
 - Errores de Ruby se capturan con `backtrace` acortado (6 frames).
+- Desde v1.1.0 existe `batch`: varios comandos dentro de la MISMA operación
+  deshacible; si uno falla, `abort_operation` revierte todo el lote.
 
 ### Por qué un JSON propio
 
@@ -78,6 +81,7 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 | `core.py` | Instancia `FastMCP`, conversión de unidades (m/cm/mm/ft/in → pulgadas) |
 | `tools_geometry.py` | Herramientas MCP de dibujo/geometría |
 | `tools_scene.py` | Herramientas MCP de escena/gestión |
+| `tools_extras.py` | v1.1.0: herramientas nuevas + recursos y prompts MCP |
 
 ### Bridge TCP
 
@@ -102,6 +106,9 @@ radianes y las normales/ejes no se escalan.
 | `test_bridge.py` | Bridge contra un servidor falso: éxitos, errores, desincronización, rechazo de conexión, reconexión; conversión de unidades |
 | `test_e2e_protocol.py` | 14 tests E2E Python↔mock: ping, contexto, geometría, errores de argumentos, capas, Ruby |
 | `test_mcp_stdio.py` | Ciclo MCP completo real: initialize → tools/list → tools/call (incl. unidades y propagación de errores) |
+| `test_plugin_load.py` | Regresión del issue #1 (carga síncrona del plugin e idempotencia) |
+| `test_e2e_extras.py` | v1.1.0: fixes (get_camera/redo/new_model) y comandos nuevos (batch, follow me...) |
+| `test_mcp_extras.py` | v1.1.0 a nivel MCP: herramientas nuevas, screenshot base64, recursos y prompts |
 
 El mock es clave: permite validar el **código Ruby real del plugin** (no una
 copia) fuera de Windows/SketchUp, en CI.
@@ -113,7 +120,7 @@ copia) fuera de Windows/SketchUp, en CI.
    habitual en puentes de este tipo y funciona en ambas plataformas.
 2. **Solo 127.0.0.1**: evita cualquier exposición de red; no hay handshake de
    autenticación porque no hay superficie de ataque remota.
-3. **57 herramientas en vez de una mega-herramienta**: los modelos eligen
+3. **62 herramientas en vez de una mega-herramienta**: los modelos eligen
    mejor entre herramientas con contrato claro (JSON Schema autogenerado por
    FastMCP desde los type hints).
 4. **`execute_ruby` como válvula de escape**: cubre el 100% de la API sin

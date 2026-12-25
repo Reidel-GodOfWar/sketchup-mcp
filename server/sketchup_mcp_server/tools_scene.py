@@ -3,6 +3,7 @@ componentes, cámara, selección, escenas (pages), archivos y Ruby."""
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 from .bridge import bridge
@@ -240,14 +241,35 @@ def zoom_extents() -> dict[str, Any]:
 
 
 @mcp.tool
-def get_view_screenshot(width: int = 1280, height: int = 720) -> dict[str, Any]:
-    """Captura la vista 3D actual como imagen (ruta del PNG generado).
+def get_view_screenshot(
+    width: int = 1280, height: int = 720, include_image: bool = False
+) -> dict[str, Any]:
+    """Captura la vista 3D actual como imagen PNG.
+
+    Por defecto devuelve la ruta del archivo generado. Con include_image=True
+    añade la imagen codificada en base64 (útil para clientes con capacidad
+    de visión; se omite si pesa más de 8 MB).
 
     Args:
         width: Ancho en píxeles (0 = tamaño de la vista actual).
         height: Alto en píxeles (0 = tamaño de la vista actual).
+        include_image: Si True, incluye 'image_base64' y 'mime' en la respuesta.
     """
-    return bridge.call("get_view_screenshot", {"width": width, "height": height})
+    result = bridge.call("get_view_screenshot", {"width": width, "height": height})
+    if include_image and isinstance(result, dict) and result.get("path"):
+        try:
+            with open(result["path"], "rb") as fh:
+                data = fh.read()
+        except OSError as exc:
+            result["skipped_reason"] = f"No se pudo leer {result['path']}: {exc}"
+            return result
+        if len(data) > 8 * 1024 * 1024:
+            result["skipped_reason"] = "Imagen mayor que 8 MB; se devuelve solo la ruta."
+            return result
+        result["mime"] = "image/png"
+        result["size_bytes"] = len(data)
+        result["image_base64"] = base64.b64encode(data).decode("ascii")
+    return result
 
 
 # ----------------------------------------------------------------------

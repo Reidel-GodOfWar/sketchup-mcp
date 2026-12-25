@@ -255,3 +255,4 @@ end
 
 require File.join(File.dirname(__FILE__), 'commands_geometry')
 require File.join(File.dirname(__FILE__), 'commands_scene')
+require File.join(File.dirname(__FILE__), 'commands_extras')

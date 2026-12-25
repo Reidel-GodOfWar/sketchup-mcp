@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e server
+
+      - name: Tests (bridge + E2E + ciclo MCP + carga del plugin)
+        env:
+          RUBY_BIN: ruby
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Empaquetar .rbz (verificación)
+        run: bash scripts/build_rbz.sh dist
+
+      - name: Sintaxis de todo el Ruby del plugin
+        run: |
+          find plugin -name '*.rb' -exec ruby -c {} \;

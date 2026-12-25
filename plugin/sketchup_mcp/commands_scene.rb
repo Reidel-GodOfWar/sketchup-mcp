@@ -33,6 +33,7 @@ module SketchupMCP
         if paths.empty?
           raise ArgumentError,
                 "No se encontró la definición '#{args['definition']}' " \
+                "#{definitions_hint(model)} " \
                 '(proporciona path o usa create_component_definition)'
         end
         defn = model.definitions.load_from_file(paths.first)
@@ -101,7 +102,7 @@ module SketchupMCP
       require_args(args, 'name')
       model = Sketchup.active_model
       layer = model.layers.find { |l| l.name == args['name'] }
-      raise ArgumentError, "No se encontró la capa '#{args['name']}'" if layer.nil?
+      raise ArgumentError, "No se encontró la capa '#{args['name']}' #{layers_hint(model)}" if layer.nil?
       model.active_layer = layer
       { active: layer.name }
     end
@@ -110,7 +111,7 @@ module SketchupMCP
       require_args(args, 'name', 'visible')
       model = Sketchup.active_model
       layer = model.layers.find { |l| l.name == args['name'] }
-      raise ArgumentError, "No se encontró la capa '#{args['name']}'" if layer.nil?
+      raise ArgumentError, "No se encontró la capa '#{args['name']}' #{layers_hint(model)}" if layer.nil?
       layer.visible = args['visible'] == true
       { name: layer.name, visible: layer.visible? }
     end
@@ -120,7 +121,7 @@ module SketchupMCP
       entity = find_entity_by_any(args['entity_id'])
       model = Sketchup.active_model
       layer = model.layers.find { |l| l.name == args['layer'] }
-      raise ArgumentError, "No se encontró la capa '#{args['layer']}'" if layer.nil?
+      raise ArgumentError, "No se encontró la capa '#{args['layer']}' #{layers_hint(model)}" if layer.nil?
       entity.layer = layer
       { entity: entity_ref(entity), layer: layer.name }
     end
@@ -129,7 +130,7 @@ module SketchupMCP
       require_args(args, 'name')
       model = Sketchup.active_model
       layer = model.layers.find { |l| l.name == args['name'] }
-      raise ArgumentError, "No se encontró la capa '#{args['name']}'" if layer.nil?
+      raise ArgumentError, "No se encontró la capa '#{args['name']}' #{layers_hint(model)}" if layer.nil?
       model.layers.remove(layer)
       { deleted: args['name'] }
     end
@@ -170,7 +171,7 @@ module SketchupMCP
         return { entity: entity_ref(entity), material: nil }
       end
       mat = model.materials.find { |m| m.name == args['material'] }
-      raise ArgumentError, "No se encontró el material '#{args['material']}'" if mat.nil?
+      raise ArgumentError, "No se encontró el material '#{args['material']}' #{materials_hint(model)}" if mat.nil?
       entity.material = mat
       { entity: entity_ref(entity), material: mat.name }
     end
@@ -188,6 +189,31 @@ module SketchupMCP
       else
         raise ArgumentError, "Color inválido: #{value.inspect}"
       end
+    end
+
+    # Sugerencias en mensajes de error: ayudan a los modelos de IA
+    # (en particular a los ligeros) a autocorregirse en el siguiente intento.
+    def layers_hint(model)
+      names = model.layers.to_a.map(&:name)
+      "(capas disponibles: #{names.first(8).join(', ')}#{'…' if names.length > 8})"
+    end
+
+    def materials_hint(model)
+      names = model.materials.to_a.map(&:name)
+      return '(no hay materiales creados: usa create_material)' if names.empty?
+      "(materiales disponibles: #{names.first(8).join(', ')}#{'…' if names.length > 8})"
+    end
+
+    def scenes_hint(model)
+      names = model.pages.to_a.map(&:name)
+      return '(no hay escenas: usa add_scene)' if names.empty?
+      "(escenas disponibles: #{names.first(8).join(', ')}#{'…' if names.length > 8})"
+    end
+
+    def definitions_hint(model)
+      names = model.definitions.reject { |d| d.image? }.map(&:name).reject(&:empty?)
+      return '(no hay definiciones: usa create_component_definition)' if names.empty?
+      "(definiciones disponibles: #{names.first(8).join(', ')}#{'…' if names.length > 8})"
     end
 
     # ------------------------------------------------------------------
@@ -226,7 +252,7 @@ module SketchupMCP
     register('get_camera') do |_args|
       cam = Sketchup.active_model.active_view.camera
       {
-        eye: [cam.eye.x, cam.eye.y, cam.z],
+        eye: [cam.eye.x, cam.eye.y, cam.eye.z],
         target: [cam.target.x, cam.target.y, cam.target.z],
         up: [cam.up.x, cam.up.y, cam.up.z],
         fov: cam.fov,
@@ -286,7 +312,7 @@ module SketchupMCP
       require_args(args, 'name')
       model = Sketchup.active_model
       page = model.pages.find { |p| p.name == args['name'] }
-      raise ArgumentError, "No se encontró la escena '#{args['name']}'" if page.nil?
+      raise ArgumentError, "No se encontró la escena '#{args['name']}' #{scenes_hint(model)}" if page.nil?
       model.pages.selected_page = page
       { updated: page.name }
     end
@@ -296,13 +322,18 @@ module SketchupMCP
     # ------------------------------------------------------------------
 
     register('new_model') do |args|
-      template = args['template']
       model = Sketchup.active_model
-      if template
-        Sketchup.template = template
-      end
-      model = Sketchup.active_model # reload
-      { created: true, template: template }
+      unsaved = model.modified? && !model.path.empty?
+      Sketchup.template = args['template'] if args['template']
+      model.close(true) # cierra el actual y deja un modelo nuevo sin título
+      fresh = Sketchup.active_model
+      {
+        created: true,
+        title: fresh.title,
+        path: fresh.path,
+        template_set: !args['template'].nil?,
+        had_unsaved_changes: unsaved
+      }
     end
 
     register('open_model') do |args|
@@ -372,13 +403,15 @@ module SketchupMCP
     # ------------------------------------------------------------------
 
     register('undo') do |_args|
-      Sketchup.send_action(22021) # ID de "Edit > Undo" en Windows
+      # Acciones por nombre (documentadas en la API): multiplataforma,
+      # sin depender de IDs de menú de Windows.
+      Sketchup.send_action('editUndo')
       { undone: true }
     end
 
     register('redo') do |_args|
-      Sketchup.send_action(22022) # ID de "Edit > Redo" en Windows
-      { undone: true }
+      Sketchup.send_action('editRedo')
+      { redone: true }
     end
   end
 end

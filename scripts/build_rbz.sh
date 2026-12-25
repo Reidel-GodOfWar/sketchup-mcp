@@ -10,9 +10,9 @@
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/../plugin" && pwd)"
-OUT_DIR="${1:-/home/z/my-project/download}"
+OUT_DIR="${1:-dist}"
 NAME="sketchup_mcp_plugin"
-VERSION="1.0.1"
+VERSION="1.1.0"
 
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/${NAME}-${VERSION}.rbz"

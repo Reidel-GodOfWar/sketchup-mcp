@@ -98,3 +98,4 @@ Y conecta el cliente a `http://127.0.0.1:8000/mcp` (o `/sse` según el cliente).
 1. Abre SketchUp Pro y activa el servidor: *Extensiones → SketchUp MCP → Iniciar servidor MCP*.
 2. En tu cliente IA pregunta: *"Haz ping a SketchUp"* — debe responder `connected: true`.
 3. Prueba: *"Crea una caja de 5×5×3 metros en SketchUp"* (la IA usará `add_box` con `unit="m"`).
+4. Verifica la versión instalada: *"¿Qué versiones hay?"* — `get_versions` debe responder plugin `1.1.0`.

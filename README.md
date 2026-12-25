@@ -8,7 +8,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐   TCP local    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  JSON-lines    │  (dentro de         │
-│                  │                 │  57 herramientas  │  :9871         │   SketchUp Pro)     │
+│                  │                 │  62 herramientas  │  :9871         │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -16,20 +16,23 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 
 - **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos.
 - **Extrusión y edición**: push/pull, offset, mover, rotar, escalar, reflejar, borrar.
-- **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales.
-- **Escena**: cámara, zoom, capturas de la vista, escenas (pages), selección.
+- **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades.
+- **Barridos y lotes**: `follow_me` para perfiles barridos (tuberías, molduras,
+  barandillas) y `run_batch` para ejecutar varios comandos en una sola
+  llamada atómica (un solo paso de deshacer).
+- **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 57 herramientas.
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 62 herramientas.
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 58 comandos |
-| `server/` | Servidor MCP en Python (FastMCP) — 57 herramientas, bridge TCP |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 63 comandos |
+| `server/` | Servidor MCP en Python (FastMCP) — 62 herramientas, bridge TCP |
 | `clients/` | Configs listos para Claude Desktop, opencode y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 35 tests (carga del plugin, protocolo E2E, bridge, MCP stdio) |
+| `tests/` | Mock de SketchUp en Ruby + 61 tests (carga del plugin, protocolo E2E, bridge, MCP stdio, novedades v1.1.0) |
 | `docs/` | Arquitectura y catálogo detallado de herramientas |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
@@ -39,7 +42,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.0.1.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.1.0.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 
@@ -77,6 +80,9 @@ Con el plugin activo, simplemente conversa con tu IA:
 > - "Crea una capa 'Mobiliario' y mueve la silla ahí" → `add_layer` + `set_entity_layer`
 > - "Exporta el modelo a STL en el escritorio" → `export_model`
 > - "Dame una captura de la vista actual" → `get_view_screenshot`
+> - "Haz un tubo: barre ese perfil circular por este camino" → `follow_me`
+> - "Crea el suelo y la capa 'Estructura' de una sola vez" → `run_batch`
+> - "Oculta el mobiliario sin borrarlo" → `set_entity_visibility`
 
 La IA ve la lista de herramientas con sus descripciones y decide qué llamar; tú puedes dirigirla paso a paso. Todo lo que haga queda en el historial de deshacer de SketchUp.
 
@@ -133,22 +139,35 @@ python tests/test_bridge.py
 # E2E con mock de SketchUp (requiere ruby)
 RUBY_BIN=ruby python tests/test_e2e_protocol.py
 RUBY_BIN=ruby python tests/test_mcp_stdio.py
+RUBY_BIN=ruby python tests/test_e2e_extras.py
+RUBY_BIN=ruby python tests/test_mcp_extras.py
 
 # Reempaquetar el .rbz tras cambiar el plugin
 bash scripts/build_rbz.sh
 ```
 
-Más de 30 tests cubren el protocolo JSON-lines, la conversión de unidades, el
-ciclo MCP completo (initialize / tools/list / tools/call) y los errores.
+Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
+
+61 tests cubren el protocolo JSON-lines, la conversión de unidades, el ciclo MCP
+completo (initialize / tools/list / tools/call, recursos y prompts), la carga del
+plugin y las novedades de v1.1.0 (fixes, batch, follow me).
 
 ## Limitaciones actuales
 
 - Requiere SketchUp **Pro de escritorio** (la versión web/Free no soporta Ruby).
-- `get_view_screenshot` devuelve la ruta del PNG; los clientes que no leen
-  archivos locales no podrán mostrarla directamente (pídele a la IA que la
-  describa con `get_camera` + `get_context`).
-- Los comandos `undo`/`redo` usan los IDs de menú de Windows (`send_action`);
-  en macOS habría que mapearlos (`21021`/`21022`).
+- `get_view_screenshot` devuelve la ruta del PNG por defecto; con `include_image=True` añade la imagen en base64 (para clientes con visión; se omite si pesa > 8 MB).
+- `undo`/`redo` usan acciones por nombre (`editUndo`/`editRedo`), por lo que funcionan igual en Windows y macOS. `run_batch` todavía no puede referenciar el resultado de un paso anterior dentro del mismo lote.
+
+## Acerca del desarrollador
+
+**Reidel Alcantara Castellano** — desarrollador independiente.
+
+- GitHub: <https://github.com/Reidel-GodOfWar>
+- Repositorio: <https://github.com/Reidel-GodOfWar/sketchup-mcp>
+- Contacto: app.gestiondepalomar@gmail.com
+
+El mismo dato aparece en el propio plugin: *Extensiones → SketchUp MCP → Acerca
+de SketchUp MCP*, y en los metadatos de la extensión (Extension Manager).
 
 ## Licencia
 
