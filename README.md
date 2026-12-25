@@ -164,7 +164,7 @@ plugin y las novedades de v1.1.0 (fixes, batch, follow me).
 
 - GitHub: <https://github.com/Reidel-GodOfWar>
 - Repositorio: <https://github.com/Reidel-GodOfWar/sketchup-mcp>
-- Contacto: app.gestiondepalomar@gmail.com
+- Contacto: reidelalcantarac@gmail.com
 
 El mismo dato aparece en el propio plugin: *Extensiones → SketchUp MCP → Acerca
 de SketchUp MCP*, y en los metadatos de la extensión (Extension Manager).

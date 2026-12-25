@@ -17,7 +17,7 @@ module SketchupMCP
   # Extension Manager de SketchUp).
   # ------------------------------------------------------------------
   DEVELOPER = 'Reidel Alcantara Castellano'.freeze
-  DEVELOPER_EMAIL = 'app.gestiondepalomar@gmail.com'.freeze
+  DEVELOPER_EMAIL = 'reidelalcantarac@gmail.com'.freeze
   DEVELOPER_GITHUB = 'https://github.com/Reidel-GodOfWar'.freeze
   REPO_URL = 'https://github.com/Reidel-GodOfWar/sketchup-mcp'.freeze
 

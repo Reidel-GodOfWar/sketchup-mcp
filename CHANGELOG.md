@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [Sin publicar]
+
+### Cambiado
+
+- Email de contacto del desarrollador actualizado (`reidelalcantarac@gmail.com`)
+  en el README y en la constante `DEVELOPER_EMAIL` del plugin (diálogo
+  «Acerca de» y metadatos de la extensión).
+
 ## [1.1.0] — 2026-12-25
 
 ### Corregido
