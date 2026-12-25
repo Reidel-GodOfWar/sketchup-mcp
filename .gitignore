@@ -30,3 +30,7 @@ htmlcov/
 
 # Exportaciones locales de modelos
 *.skp.bak
+
+# Certificados TLS generados localmente por el plugin (no forman parte
+# del código; se crean al activar HTTPS en el menú)
+plugin/sketchup_mcp/certs/

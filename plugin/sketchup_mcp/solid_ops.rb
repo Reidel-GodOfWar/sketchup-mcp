@@ -51,6 +51,18 @@ module SketchupMCP
 
     MAX_FACE_PAIRS = 250_000 # salvaguarda de rendimiento
 
+    # ----------------------------------------------------------------
+    # Cancelación cooperativa (v1.5). El motor se prueba también standalone
+    # (tests de Ruby puro sin server.rb cargado), por eso el guard con
+    # defined?; con Server presente, lanza CancelledError si el cliente pidió
+    # abortar el comando en curso (el dispatch revierte el modelo entero).
+    # ----------------------------------------------------------------
+    def maybe_cancel!
+      srv = SketchupMCP::Server if defined?(SketchupMCP::Server)
+      srv.check_cancel! if srv && srv.respond_to?(:check_cancel!)
+      nil
+    end
+
     # ==================================================================
     # 1. Álgebra de vectores (arrays [x, y, z] / 2D [x, y])
     # ==================================================================
@@ -573,6 +585,7 @@ module SketchupMCP
           # interactuar (sus intervalos sobre la línea de corte no se solapan
           # si no comparten ningún punto). Clave con caras curvas densas.
           next unless bboxes_overlap?(fa[:bbox], fb[:bbox], tol)
+          maybe_cancel! # v1.5: la fase O(n²) es la más larga
           na = fa[:normal]; nb = fb[:normal]
           if vlen(cross(na, nb)) < 1e-9
             same = dot(na, nb) > 0.0
@@ -837,6 +850,8 @@ module SketchupMCP
       min_area = tol * tol
       eps = tol * 10.0
 
+      maybe_cancel! # v1.5: comprobación por fase del motor booleano
+
       faces_a = prepare_faces(faces_a)
       faces_b = prepare_faces(faces_b)
       faces_a = normalize_orientation!(faces_a)
@@ -844,11 +859,15 @@ module SketchupMCP
       validate_shell!(faces_a, 'el primer sólido', tol)
       validate_shell!(faces_b, 'el segundo sólido', tol)
 
+      maybe_cancel!
+
       # --- fase de cortes ---
       lines_a, lines_b, coplanar = compute_cut_lines(faces_a, faces_b, tol)
       col_a, col_b = compute_coplanar_lines(faces_a, faces_b, coplanar)
       lines_a = lines_a.each_with_index.map { |ls, i| ls + col_a[i] }
       lines_b = lines_b.each_with_index.map { |ls, i| ls + col_b[i] }
+
+      maybe_cancel!
 
       frags_a = faces_a.each_with_index.map do |f, i|
         [{ poly: f[:outer2d].map { |p| [p[0], p[1]] },
@@ -861,8 +880,12 @@ module SketchupMCP
       frags_a = frags_a.each_with_index.map { |fr, i| apply_cut_lines(fr, lines_a[i], tol, min_area) }
       frags_b = frags_b.each_with_index.map { |fr, i| apply_cut_lines(fr, lines_b[i], tol, min_area) }
 
+      maybe_cancel!
+
       # uniformizar subdivisiones de aristas (cierre manifold del resultado)
       uniform_fragments!(frags_a, faces_a, frags_b, faces_b, tol)
+
+      maybe_cancel!
 
       # caras 3D completas de los fragmentos (para clasificar contra ellas)
       split_a = frags_to_cfaces(frags_a, faces_a)
@@ -877,6 +900,7 @@ module SketchupMCP
       kept = []
       kept_a = 0; kept_b = 0
       frags_a.each_with_index do |face_frags, fi|
+        maybe_cancel! # v1.5: la clasificación dispara 9 rayos por fragmento
         base = faces_a[fi]
         face_frags.each do |fr|
           cface = frag_to_cface(fr, base)
@@ -886,6 +910,7 @@ module SketchupMCP
         end
       end
       frags_b.each_with_index do |face_frags, fi|
+        maybe_cancel!
         base = faces_b[fi]
         face_frags.each do |fr|
           cface = frag_to_cface(fr, base)
@@ -914,6 +939,7 @@ module SketchupMCP
       merged_away = 0
       merge_reverted = false
       if merge && kept.length > 1
+        maybe_cancel!
         manifold_before = shell_closed?(kept, tol)
         original = kept
         begin

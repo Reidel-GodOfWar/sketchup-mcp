@@ -3,6 +3,7 @@
 Transporte TCP (predeterminado, JSON-lines por socket persistente):
 
     → {"id": 1, "command": "add_box", "args": {...}}
+    → {"cancel": 1}                        (v1.5, cancelación)
     ← {"id": 1, "ok": true, "result": {...}}
     ← {"progress": {"step": 1, "total": 5, ...}}   (v1.4, si se pidió)
 
@@ -12,10 +13,18 @@ Transporte HTTP (v1.4, para usar el plugin desde otra máquina de la LAN):
     → body JSON {"id", "command", "args", "progress"}
     ← 200 application/x-ndjson (chunked): líneas {"progress": ...} y, al
       final, {"id": ..., "ok": ..., "result"/"error"}
+    POST /cancel   (v1.5) → body JSON {"id": <id del comando en curso>
+
+Transporte HTTPS (v1.5): mismo HTTP pero con TLS usando el certificado
+autofirmado generado por el plugin (Activar HTTPS en el menú). Con
+SKETCHUP_MCP_CAFILE (o --sketchup-cafile) se verifica contra el .crt
+copiado desde el equipo con SketchUp; sin CA, se confía en el certificado
+(bearer token sigue siendo obligatorio en el servidor).
 
 El bridge mantiene correlación de respuestas por id, reconexión automática
-(TCP), notificaciones de progreso vía callback y un heartbeat opcional que
-detecta caídas de SketchUp entre comandos (ping cada N segundos).
+(TCP), notificaciones de progreso vía callback, un heartbeat opcional que
+detecta caídas de SketchUp entre comandos (ping cada N segundos) y
+cancelación cooperativa de la operación en curso (v1.5).
 """
 
 from __future__ import annotations
@@ -24,6 +33,7 @@ import http.client
 import json
 import os
 import socket
+import ssl
 import threading
 import time
 from typing import Any, Callable
@@ -55,6 +65,8 @@ class SketchupBridge:
         transport: str = "tcp",
         token: str | None = None,
         heartbeat_interval: float | None = None,
+        use_tls: bool = False,
+        cafile: str | None = None,
     ) -> None:
         if transport not in ("tcp", "http"):
             raise ValueError(f"Transporte inválido: {transport!r} (usa 'tcp' o 'http')")
@@ -63,6 +75,13 @@ class SketchupBridge:
         self.timeout = timeout
         self.transport = transport
         self.token = token
+        # v1.5: TLS para el transporte HTTP (LAN). cafile = certificado
+        # autofirmado del plugin copiado a este equipo (verificación
+        # estricta); sin cafile se confía en el certificado (LAN de
+        # confianza — el token sigue protegiendo /command).
+        self.use_tls = bool(use_tls)
+        self.cafile = cafile
+        self._ssl_context: ssl.SSLContext | None = None
         # Heartbeat: None → default (15 s); 0 → desactivado.
         if heartbeat_interval is None:
             heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL
@@ -75,13 +94,17 @@ class SketchupBridge:
         self._last_pong: float | None = None
         self._dropouts = 0
         self._requests = 0
+        # v1.5: comando en curso (para cancel_inflight). Escrito bajo lock;
+        # leído sin lock desde el hilo que cancela (best-effort).
+        self._current_id: int | None = None
+        self._current_command: str | None = None
 
     # ------------------------------------------------------------------
     # Configuración por variables de entorno
     # ------------------------------------------------------------------
 
     def apply_env(self) -> None:
-        """Aplica SKETCHUP_MCP_HOST/PORT/TRANSPORT/TOKEN/HEARTBEAT si están."""
+        """Aplica SKETCHUP_MCP_HOST/PORT/TRANSPORT/TOKEN/HEARTBEAT/TLS/CAFILE."""
         host = os.environ.get("SKETCHUP_MCP_HOST")
         if host:
             self.host = host
@@ -103,6 +126,13 @@ class SketchupBridge:
                 self.heartbeat_interval = float(heartbeat)
             except ValueError:
                 pass
+        if os.environ.get("SKETCHUP_MCP_TLS", "").strip().lower() in (
+            "1", "true", "yes", "on"
+        ):
+            self.use_tls = True
+        cafile = os.environ.get("SKETCHUP_MCP_CAFILE")
+        if cafile:
+            self.cafile = cafile
 
     # ------------------------------------------------------------------
     # Estado
@@ -154,7 +184,7 @@ class SketchupBridge:
     def status(self) -> dict[str, Any]:
         """Diagnóstico del bridge (lo expone la herramienta get_bridge_status)."""
         return {
-            "transport": self.transport,
+            "transport": self.transport + ("s" if self.use_tls else ""),
             "host": self.host,
             "port": self.port,
             "connected": self.is_connected(),
@@ -166,6 +196,9 @@ class SketchupBridge:
             "requests_sent": self._requests,
             "heartbeat_interval": self.heartbeat_interval or 0,
             "token_set": bool(self.token),
+            "tls": self.use_tls,
+            "tls_cafile": self.cafile,
+            "current_command": self._current_command,
         }
 
     # ------------------------------------------------------------------
@@ -187,55 +220,129 @@ class SketchupBridge:
         payload_args = args or {}
         with self._lock:
             self._requests += 1
-            for attempt in (1, 2):
-                self._connect_locked()
-                self._id += 1
-                request_id = self._id
-                if self.transport == "http":
+            try:
+                for attempt in (1, 2):
+                    self._connect_locked()
+                    self._id += 1
+                    request_id = self._id
+                    self._current_id = request_id
+                    self._current_command = command
+                    if self.transport == "http":
+                        try:
+                            return self._call_http_locked(
+                                command, payload_args, request_id,
+                                timeout or self.timeout, on_progress,
+                            )
+                        except BridgeError:
+                            raise
+                        except OSError as exc:
+                            if attempt == 2:
+                                raise BridgeError(
+                                    f"Conexión HTTP perdida con SketchUp al ejecutar "
+                                    f"'{command}': {exc}"
+                                ) from exc
+                            time.sleep(0.3)
+                            continue
+                    line = json.dumps(
+                        {"id": request_id, "command": command, "args": payload_args,
+                         "progress": on_progress is not None},
+                        ensure_ascii=False,
+                    )
                     try:
-                        return self._call_http_locked(
-                            command, payload_args, request_id,
-                            timeout or self.timeout, on_progress,
-                        )
-                    except BridgeError:
-                        raise
-                    except OSError as exc:
+                        assert self._sock is not None
+                        self._sock.settimeout(timeout or self.timeout)
+                        self._sock.sendall((line + "\n").encode("utf-8"))
+                        while True:
+                            response_line = self._sock_file_readline()
+                            data = self._parse_line(response_line, command)
+                            if "progress" in data and "id" not in data:
+                                if on_progress is not None:
+                                    on_progress(data["progress"])
+                                continue
+                            break
+                    except (OSError, _ConnectionLost):
+                        self._close_locked()
                         if attempt == 2:
                             raise BridgeError(
-                                f"Conexión HTTP perdida con SketchUp al ejecutar "
-                                f"'{command}': {exc}"
-                            ) from exc
+                                f"Conexión perdida con SketchUp al ejecutar '{command}'."
+                            )
                         time.sleep(0.3)
                         continue
-                line = json.dumps(
-                    {"id": request_id, "command": command, "args": payload_args,
-                     "progress": on_progress is not None},
-                    ensure_ascii=False,
-                )
-                try:
-                    assert self._sock is not None
-                    self._sock.settimeout(timeout or self.timeout)
-                    self._sock.sendall((line + "\n").encode("utf-8"))
-                    while True:
-                        response_line = self._sock_file_readline()
-                        data = self._parse_line(response_line, command)
-                        if "progress" in data and "id" not in data:
-                            if on_progress is not None:
-                                on_progress(data["progress"])
-                            continue
-                        break
-                except (OSError, _ConnectionLost):
-                    self._close_locked()
-                    if attempt == 2:
-                        raise BridgeError(
-                            f"Conexión perdida con SketchUp al ejecutar '{command}'."
-                        )
-                    time.sleep(0.3)
-                    continue
-                # La validación de la respuesta va FUERA del try: un error
-                # lógico (ok=false) no debe disparar la reconexión.
-                return self._parse_response(data, request_id, command)
+                    # La validación de la respuesta va FUERA del try: un error
+                    # lógico (ok=false) no debe disparar la reconexión.
+                    return self._parse_response(data, request_id, command)
+            finally:
+                self._current_id = None
+                self._current_command = None
         raise BridgeError(f"Respuesta no recibida para '{command}'.")
+
+    # ------------------------------------------------------------------
+    # Cancelación cooperativa (v1.5)
+    # ------------------------------------------------------------------
+
+    def cancel_inflight(self) -> dict[str, Any]:
+        """Pide al plugin que cancele la operación en curso. NO bloquea.
+
+        Puede llamarse desde otro hilo mientras `call` está esperando la
+        respuesta (el lock no se toma): envía {"cancel": id} por el socket
+        TCP en vuelo o hace POST /cancel en el transporte HTTP. El plugin la
+        comprueba entre pasos del batch y en los bucles del motor booleano,
+        revierte el modelo con abort_operation y responde {cancelled: true}.
+        """
+        rid = self._current_id
+        command = self._current_command
+        if rid is None:
+            return {
+                "cancelled": False,
+                "reason": "No hay ninguna operación en curso en el puente.",
+            }
+        sent = False
+        detail: str | None = None
+        if self.transport == "tcp":
+            sock = self._sock
+            if sock is not None:
+                try:
+                    line = (json.dumps({"cancel": rid}, ensure_ascii=False) + "\n")
+                    sock.sendall(line.encode("utf-8"))
+                    sent = True
+                except OSError as exc:
+                    detail = str(exc)
+        else:
+            try:
+                payload = json.dumps({"id": rid}, ensure_ascii=False).encode("utf-8")
+                headers = {"Content-Type": "application/json"}
+                if self.token:
+                    headers["Authorization"] = f"Bearer {self.token}"
+                conn = self._http_connection(timeout=5.0)
+                try:
+                    conn.request("POST", "/cancel", body=payload, headers=headers)
+                    resp = conn.getresponse()
+                    resp.read()
+                    sent = resp.status == 200
+                    if not sent:
+                        detail = f"HTTP {resp.status}"
+                finally:
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
+            except (OSError, BridgeError) as exc:
+                detail = str(exc)
+        if sent:
+            return {
+                "cancelled": True,
+                "request_id": rid,
+                "command": command,
+                "note": "Cancelación solicitada; el plugin la aplica en el "
+                        "próximo punto de comprobación (entre pasos de un batch "
+                        "o en el motor booleano) y revierte el modelo.",
+            }
+        return {
+            "cancelled": False,
+            "request_id": rid,
+            "command": command,
+            "reason": f"No se pudo enviar la cancelación: {detail or 'sin conexión'}.",
+        }
 
     # ------------------------------------------------------------------
     # Transporte TCP
@@ -289,19 +396,42 @@ class SketchupBridge:
     # Transporte HTTP (LAN con token)
     # ------------------------------------------------------------------
 
+    def _http_connection(self, timeout: float) -> http.client.HTTPConnection:
+        """Conexión HTTP(S) al plugin: HTTPS con contexto TLS si use_tls."""
+        if not self.use_tls:
+            return http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        if self._ssl_context is None:
+            self._ssl_context = self._build_ssl_context()
+        return http.client.HTTPSConnection(
+            self.host, self.port, timeout=timeout, context=self._ssl_context
+        )
+
+    def _build_ssl_context(self) -> ssl.SSLContext:
+        if self.cafile:
+            # Verificación estricta contra el certificado del plugin (copia
+            # del .crt generado en el equipo con SketchUp).
+            return ssl.create_default_context(cafile=self.cafile)
+        # Certificado autofirmado sin CA conocida (LAN de confianza): no se
+        # verifica la cadena, pero el token sigue siendo obligatorio.
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+
     def _http_health_probe(self, timeout: float = 5.0) -> None:
         """GET /health: comprobación de vida sin token."""
+        scheme = "https" if self.use_tls else "http"
         try:
-            conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+            conn = self._http_connection(timeout=timeout)
             conn.request("GET", "/health")
             resp = conn.getresponse()
             body = resp.read()
             conn.close()
-        except OSError as exc:
+        except (OSError, ssl.SSLError) as exc:
             self._last_pong = None
             raise BridgeError(
                 f"No se pudo conectar con el servidor HTTP de SketchUp en "
-                f"http://{self.host}:{self.port}. Comprueba que el servidor "
+                f"{scheme}://{self.host}:{self.port}. Comprueba que el servidor "
                 "HTTP (LAN) está activo en el plugin (Extensiones → SketchUp "
                 f"MCP → Servidor HTTP (LAN)). Detalle: {exc}"
             ) from exc
@@ -327,7 +457,7 @@ class SketchupBridge:
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        conn = self._http_connection(timeout=timeout)
         try:
             conn.request("POST", "/command", body=payload, headers=headers)
             resp = conn.getresponse()

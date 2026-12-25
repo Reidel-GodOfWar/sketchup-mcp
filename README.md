@@ -7,8 +7,8 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ```
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐  TCP local o    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄─────────────► │  Plugin Ruby        │
-│  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP+token LAN │  (dentro de         │
-│                  │                 │  88 herramientas  │  JSON-lines     │   SketchUp Pro)     │
+│  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP/HTTPS LAN │  (dentro de         │
+│                  │                 │  90 herramientas  │  + token        │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -30,6 +30,14 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
   `close_model` cierra con protección de cambios sin guardar.
 - **Diagnóstico** (v1.4): `get_server_status` (servidores TCP/HTTP del plugin)
   y `get_bridge_status` (conexión, latidos y caídas detectadas).
+- **Panel de estado** (v1.5): ventana en vivo dentro de SketchUp
+  (*Extensiones → SketchUp MCP → Panel de estado*, o la herramienta
+  `show_status_panel`) con servidores, comando en curso con **botón
+  Cancelar**, botones de control, ping y log de los últimos eventos — ideal
+  para quien no usa clientes IA.
+- **Cancelación de operaciones largas** (v1.5): `cancel_operation` aborta el
+  batch o la booleana en curso; el plugin la comprueba entre pasos y en el
+  motor booleano, y revierte TODO el modelo atómicamente (como un Ctrl+Z).
 - **Documentación**: cotas lineales (`add_dimension`), planos de sección
   (`add_section_plane`) y textos anotados — plantas, cortes y alzados.
 - **Presentación**: estilos visuales (`set_style`), sombras solares por
@@ -37,18 +45,18 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 88 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 90 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP con token, 86 comandos |
-| `server/` | Servidor MCP en Python (FastMCP) — 88 herramientas, bridge TCP/HTTP con heartbeat |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 87 comandos, panel de estado |
+| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 90 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 194 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.4.0) y 35 del motor booleano en Ruby puro |
-| `docs/` | Arquitectura, catálogo de herramientas y recetas Ruby |
+| `tests/` | Mock de SketchUp en Ruby + 211 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.5.0) y 50 en Ruby puro (motor booleano + panel/cancelación/TLS) |
+| `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
 
@@ -57,7 +65,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.4.0.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.5.0.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 
@@ -128,9 +136,18 @@ curl -X POST http://192.168.1.50:9872/command \
 ```
 
 **Seguridad**: el servidor HTTP exige token (comparación por digest SHA-256)
-   y **no arranca sin uno**; sin embargo viaja en claro por la LAN — úsalo
-   solo en redes de confianza. El transporte TCP local sigue intacto y es el
-   predeterminado.
+   y **no arranca sin uno**. Desde v1.5 puedes activar **HTTPS/TLS real**:
+
+4. **HTTPS (opcional, v1.5)**: en el equipo con SketchUp, *Servidor HTTP
+   (LAN) → Activar HTTPS (certificado propio)*. El plugin genera un
+   certificado autofirmado (RSA-2048, 10 años, válido para hostname + IPs
+   locales) y el servidor pasa a `https://`. En el cliente añade
+   `--sketchup-tls`; para verificación estricta copia el `.crt` (ruta en
+   *Ver dirección y token...*) y configúralo con `--sketchup-cafile` (o
+   `SKETCHUP_MCP_CAFILE`). Sin cafile se confía en el certificado (LAN de
+   confianza — el token sigue siendo obligatorio). TLS 1.2+ mínimo.
+
+   El transporte TCP local sigue intacto y es el predeterminado.
 
 ## Uso diario
 
@@ -157,6 +174,8 @@ Con el plugin activo, simplemente conversa con tu IA:
 > - "¿Qué documentos tengo abiertos y cuál está activo?" → `list_models`
 > - "Cierra este documento sin guardar" → `close_model` (con `force`)
 > - "¿Cómo va la conexión con SketchUp?" → `get_bridge_status`
+> - "Abre el panel de estado en SketchUp" → `show_status_panel`
+> - "Para, cancela lo que estás haciendo" → `cancel_operation` (revierte el modelo)
 
 La IA ve la lista de herramientas con sus descripciones y decide qué llamar; tú puedes dirigirla paso a paso. Todo lo que haga queda en el historial de deshacer de SketchUp.
 
@@ -168,15 +187,19 @@ La IA ve la lista de herramientas con sus descripciones y decide qué llamar; t�
 - El bridge mantiene un **heartbeat** (ping cada 15 s por defecto,
   configurable con `SKETCHUP_MCP_HEARTBEAT`; `0` lo desactiva) que detecta
   caídas de SketchUp y reconecta automáticamente.
+- Para la LAN hay dos capas: **token obligatorio** (digest SHA-256) y, desde
+  v1.5, **TLS opcional** con certificado propio del plugin (ver arriba).
 - `execute_ruby` da acceso total a la Ruby API: úsalo solo con clientes de confianza.
-- Las operaciones se agrupan como operaciones deshacibles; Ctrl+Z revierte cualquier cambio.
+- Las operaciones se agrupan como operaciones deshacibles; Ctrl+Z revierte cualquier cambio. Las operaciones largas (batch, booleanas) se pueden **cancelar** y el modelo revierte atómicamente.
 
 ### Firma digital (eliminar el aviso de «extensión sin firma»)
 
 Este repositorio distribuye el `.rbz` por GitHub, por lo que SketchUp lo
 muestra como *unsigned / sin firmar*. Eso es solo un aviso: con la política
 de carga por defecto (**Unrestricted**) la extensión instala y funciona
-igual. Para que aparezca como firmada hay que pasar por Trimble:
+igual. Para que aparezca como firmada hay que pasar por Trimble — la guía
+completa, paso a paso y en español, está en
+[docs/EXTENSION_WAREHOUSE.md](docs/EXTENSION_WAREHOUSE.md). Resumen:
 
 1. **Cuenta de desarrollador**: crea una cuenta en
    [extensions.sketchup.com](https://extensions.sketchup.com) y solicita
@@ -228,6 +251,8 @@ RUBY_BIN=ruby python tests/test_e2e_v13.py   # booleanas + $ref
 RUBY_BIN=ruby python tests/test_mcp_v13.py   # ciclo MCP v1.3.0
 RUBY_BIN=ruby python tests/test_e2e_v14.py   # progreso, HTTP+token, multi-modelo, fusión
 RUBY_BIN=ruby python tests/test_mcp_v14.py   # ciclo MCP v1.4.0 + progressToken
+RUBY_BIN=ruby python tests/test_e2e_v15.py   # cancelación TCP/HTTP, HTTPS/TLS, panel
+ruby tests/test_panel_v15.rb                 # panel, cancelación, certificado (unitarios)
 python tests/test_templates.py               # plantillas (sin mock)
 
 # Reempaquetar el .rbz tras cambiar el plugin
@@ -236,14 +261,15 @@ bash scripts/build_rbz.sh
 
 Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
 
-194 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
+211 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
 ciclo MCP completo (initialize / tools/list / tools/call, recursos, prompts y
-notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.4.0
+notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.5.0
 (fixes, batch + $ref, follow me, matrices, selección avanzada, cotas, secciones,
 estilos, sombras, render, biblioteca de componentes, paginación, regresión
 UTF-8, operaciones booleanas, plantillas paramétricas, transporte HTTP con
-token, multi-modelo y heartbeat). El motor booleano añade 35 tests en Ruby
-puro con volúmenes analíticos exactos.
+token, multi-modelo, heartbeat, cancelación cooperativa, HTTPS/TLS y panel de
+estado). El motor booleano y las novedades v1.5 añaden 50 tests en Ruby puro
+(volúmenes analíticos exactos, ring buffer del log, cancelación, certificado).
 
 ## Limitaciones actuales
 

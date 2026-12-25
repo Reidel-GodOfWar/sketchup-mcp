@@ -47,6 +47,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "SKETCHUP_MCP_TOKEN).",
     )
     parser.add_argument(
+        "--sketchup-tls", action="store_true",
+        help="Usar HTTPS (TLS) para el transporte http hacia el plugin "
+        "(requiere «Activar HTTPS» en el plugin; o variable "
+        "SKETCHUP_MCP_TLS=1).",
+    )
+    parser.add_argument(
+        "--sketchup-cafile", default=None,
+        help="Certificado .crt del plugin copiado a este equipo, para "
+        "verificación TLS estricta (o variable SKETCHUP_MCP_CAFILE). "
+        "Sin él se confía en el certificado autofirmado (LAN de "
+        "confianza; el token sigue siendo obligatorio).",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     return parser
@@ -69,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
         bridge.transport = args.sketchup_transport
     if args.sketchup_token:
         bridge.token = args.sketchup_token
+    if args.sketchup_tls:
+        bridge.use_tls = True
+    if args.sketchup_cafile:
+        bridge.cafile = args.sketchup_cafile
 
     # Importar los módulos de herramientas registra las herramientas en mcp.
     from . import tools_geometry  # noqa: F401
@@ -78,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import tools_booleans  # noqa: F401
     from . import tools_templates  # noqa: F401
     from . import tools_models  # noqa: F401
+    from . import tools_v15  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":

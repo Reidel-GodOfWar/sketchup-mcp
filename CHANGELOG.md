@@ -4,6 +4,62 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.5.0] — 2026-12-25
+
+El roadmap abierto de experiencia y seguridad: panel de estado, cancelación
+cooperativa y HTTPS real para la LAN. Cambios 100 % aditivos + 2 fixes de
+robustez; todo lo de v1.4.0 sigue funcionando igual. 15 tests E2E Python
+nuevos (196 → 211) y 15 tests Ruby nuevos (35 → 50).
+
+### Añadido
+
+- **Panel de estado (HtmlDialog)**: ventana en vivo dentro de SketchUp
+  (*Extensiones → SketchUp MCP → Panel de estado* o la herramienta
+  `show_status_panel`) con estado de los servidores TCP/LAN (puerto,
+  clientes, cola, tiempo activo), comando en curso con **botón Cancelar**,
+  botones de iniciar/detener cada servidor, ping asíncrono y **log en vivo**
+  de los últimos 200 eventos (comandos con su duración, errores,
+  cancelaciones, conexiones). `server.rb` registra los eventos en un ring
+  buffer (`SketchupMCP.event_log`) y los servidores notifican su ciclo de
+  vida. El HTML es autocontenido (tema oscuro, sin dependencias) y se
+  refresca cada 0,5 s sin bloquear el hilo principal.
+- **Cancelación cooperativa de operaciones largas**: el cliente puede abortar
+  el comando en curso enviando `{"cancel": <id>}` (línea del protocolo TCP)
+  o `POST /cancel {"id": <id>}` (transporte HTTP, requiere token). El plugin
+  la comprueba **entre pasos de un batch** y en **todas las fases del motor
+  booleano** (cortes, uniformizado, clasificación por rayos y fusión
+  coplanaria); al aplicarla revierte TODO el modelo con `abort_operation`
+  (atómico, como un Ctrl+Z) y responde `{ok: false, cancelled: true}`.
+  Nueva herramienta MCP `cancel_operation` (no bloquea: envía la cancelación
+  mientras la operación original espera) y botón Cancelar en el panel.
+  `get_server_status`/`get_bridge_status` exponen el comando en curso.
+- **HTTPS/TLS real para la LAN**: el servidor HTTP del plugin puede correr
+  sobre TLS con un **certificado autofirmado propio** (RSA-2048, 10 años,
+  SAN con hostname + IPs locales) que SketchUp genera en un clic
+  (*Servidor HTTP (LAN) → Activar HTTPS (certificado propio)*; archivos en
+  `sketchup_mcp/certs/`, excluidos del .rbz). El bridge conecta con
+  `--sketchup-tls` (o `SKETCHUP_MCP_TLS=1`); con `--sketchup-cafile`
+  (o `SKETCHUP_MCP_CAFILE`) verifica estrictamente contra el `.crt` copiado
+  desde el equipo con SketchUp, y sin él confía en el certificado (LAN de
+  confianza — el token sigue siendo obligatorio). TLS 1.2+ mínimo.
+- **Diagnóstico ampliado**: `status` de ambos servidores con `queue`,
+  `uptime`, `current_command`, y en el HTTP `tls`/`scheme`;
+  `get_bridge_status` con transporte efectivo (http/https), `tls`,
+  `tls_cafile` y `current_command`.
+- **Guía de publicación en Extension Warehouse**
+  (`docs/EXTENSION_WAREHOUSE.md`): paso a paso para publicar y conseguir el
+  `.rbz` firmado por Trimble (requiere cuenta de desarrollador y revisión).
+
+### Corregido
+
+- **Interbloqueo latente en «Probar conexión (ping)»**: el ping del menú
+  esperaba la respuesta de forma síncrona en el hilo principal, pero el
+  despacho de comandos corre en ese mismo hilo → SketchUp se congelaba para
+  siempre. Ahora el ping corre en un hilo aparte y el resultado se muestra
+  con un timer de un solo disparo (y queda registrado en el log del panel).
+- **Serial del certificado TLS único** (milisegundos + aleatorio): dos
+  generaciones en el mismo segundo ya no producen el mismo certificado.
+
 ## [1.4.0] — 2026-12-25
 
 El resto del roadmap de mediano plazo: progreso MCP + heartbeat, LAN con

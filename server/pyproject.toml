@@ -1,6 +1,6 @@
 [project]
 name = "sketchup-mcp-server"
-version = "1.4.0"
+version = "1.5.0"
 description = "Servidor MCP (Model Context Protocol) que conecta clientes IA con SketchUp Pro 2024+ mediante un plugin Ruby."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,6 +20,12 @@ classifiers = [
 dependencies = [
     "fastmcp>=2.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Reidel-GodOfWar/sketchup-mcp"
+Repository = "https://github.com/Reidel-GodOfWar/sketchup-mcp"
+Issues = "https://github.com/Reidel-GodOfWar/sketchup-mcp/issues"
+Changelog = "https://github.com/Reidel-GodOfWar/sketchup-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 sketchup-mcp-server = "sketchup_mcp_server.__main__:main"

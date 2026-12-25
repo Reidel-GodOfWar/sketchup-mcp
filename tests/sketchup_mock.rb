@@ -707,9 +707,25 @@ class MockModel
     log_event(:erase, entityID: e.entityID)
   end
 
-  def start_operation(name, disable_ui = false); true; end
-  def commit_operation; true; end
-  def abort_operation; true; end
+  # Operaciones deshacibles (v1.5): snapshot superficial de las entidades
+  # raíz al empezar; abort_operation las restaura (igual que el
+  # abort_operation real revierte la operación). Suficiente para probar la
+  # atomicidad del batch y la cancelación cooperativa.
+  def start_operation(name, disable_ui = false)
+    @op_snapshot = @root_entities.list.dup
+    true
+  end
+  def commit_operation
+    @op_snapshot = nil
+    true
+  end
+  def abort_operation
+    if @op_snapshot
+      @root_entities.list.replace(@op_snapshot.dup)
+      @op_snapshot = nil
+    end
+    true
+  end
   def import(path); File.exist?(path); end
   def export(path, options = nil)
     File.write(path, 'export-mock') if File.writable?(File.dirname(path) || '.')
@@ -794,6 +810,33 @@ module UI
   end
   def self.stop_timer(id); id.kill if id.respond_to?(:kill); end
   def self.savepanel(title, dir, filename); File.join(dir, filename); end
+
+  # Stub de HtmlDialog (v1.5): registra el HTML y los callbacks para que
+  # los tests puedan verificar que el panel de estado se construye sin
+  # errores, sin abrir ventana real alguna.
+  class HtmlDialog
+    STYLE_DIALOG = 0
+    class << self
+      attr_reader :last
+    end
+    attr_reader :html, :callbacks
+    def initialize(opts = {})
+      @opts = opts
+      @callbacks = {}
+      @closed_cb = nil
+      @visible = false
+      self.class.instance_variable_set(:@last, self)
+    end
+    def set_html(html); @html = html.to_s; end
+    def add_action_callback(name, &block); @callbacks[name] = block; end
+    def set_on_closed(&block); @closed_cb = block; end
+    def show; $ui_messages << '[HtmlDialog] show'; @visible = true; end
+    def hide; @visible = false; end
+    def close; @visible = false; @closed_cb&.call; end
+    def visible?; @visible; end
+    def bring_to_front; end
+    def execute_script(js); nil; end
+  end
 end
 
 class MockMenu
@@ -839,11 +882,18 @@ $defaults[['sketchup_mcp', 'port']] = $mock_port
 
 # Opcional: ruby sketchup_mock.rb PUERTO [PUERTO_HTTP TOKEN_HTTP]
 # — arranca también el servidor HTTP con token (tests E2E del transporte).
+# Opcional v1.5: ... PUERTO_HTTP TOKEN_HTTP CERT KEY — además activa TLS
+# (HTTPS) en el servidor HTTP con ese certificado/clave (tests E2E de TLS).
 if ARGV[1] && ARGV[2]
   $defaults[['sketchup_mcp', 'http_enabled']] = true
   $defaults[['sketchup_mcp', 'http_port']] = ARGV[1].to_i
   $defaults[['sketchup_mcp', 'http_token']] = ARGV[2]
   $defaults[['sketchup_mcp', 'http_bind']] = '127.0.0.1'
+  if ARGV[3] && ARGV[4]
+    $defaults[['sketchup_mcp', 'https']] = true
+    $defaults[['sketchup_mcp', 'https_cert']] = ARGV[3]
+    $defaults[['sketchup_mcp', 'https_key']] = ARGV[4]
+  end
 end
 
 require File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')

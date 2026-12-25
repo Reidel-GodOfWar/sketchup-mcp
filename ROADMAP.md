@@ -9,6 +9,27 @@ antes de publicarse.
 
 Leyenda: ✅ hecho · 💡 abierto.
 
+## ✅ v1.5.0 (hecho — 2026-12-25)
+
+El roadmap abierto de experiencia y seguridad, con 15 tests E2E Python
+nuevos (196 → 211) y 15 Ruby nuevos (35 → 50):
+
+1. **Panel de estado (HtmlDialog)** con log en vivo, botones de control,
+   comando en curso con botón Cancelar y herramienta `show_status_panel`
+   para abrirlo desde el propio cliente IA.
+2. **Cancelación de operaciones largas**: protocolo `{"cancel": id}` (TCP) y
+   `POST /cancel` (HTTP con token); comprobación entre pasos del batch y en
+   todas las fases del motor booleano; reversión atómica del modelo con
+   `abort_operation`; herramienta `cancel_operation` sin bloquear.
+3. **HTTPS/TLS real para el transporte LAN**: certificado autofirmado
+   generado por el propio plugin (RSA-2048, SAN con hostname + IPs),
+   `--sketchup-tls` / `SKETCHUP_MCP_CAFILE` en el bridge, TLS 1.2+.
+4. **Guía de publicación en Extension Warehouse**
+   (`docs/EXTENSION_WAREHOUSE.md`) — el `.rbz` firmado lo emite Trimble al
+   aprobar la extensión; la guía detalla el proceso completo.
+5. Fixes: interbloqueo del ping del menú (hilo principal bloqueado en
+   `gets`) y serial único del certificado TLS.
+
 ## ✅ v1.4.0 (hecho — 2026-12-25)
 
 El resto del mediano plazo, con 28 tests Python nuevos (166 → 194) y 10
@@ -112,17 +133,16 @@ Calidad de interacción para modelos ligeros:
 
 ## 💡 Abierto / ecosistema
 
-1. Publicar en PyPI (`pip install sketchup-mcp-server`) y el `.rbz` firmado
-    en Extension Warehouse (ver README §Firma digital).
-2. Panel de estado (HtmlDialog) con log en vivo y botones — mejor
-    onboarding para quien no use clientes IA.
+1. **Publicar en PyPI**: el paquete está listo y verificado
+   (`server/pyproject.toml` 1.5.0, wheel + sdist en cada Release); falta
+   crear la cuenta/API token en pypi.org y subir con `twine` (pasos en
+   `docs/PUBLICAR_PYPI.md`).
+2. **`.rbz` firmado en Extension Warehouse**: la firma la emite Trimble al
+   aprobar la extensión publicada; guía paso a paso en
+   `docs/EXTENSION_WAREHOUSE.md`.
 3. Configs listos para más clientes (Zed, Cursor, Continue) en `clients/`.
 4. Benchmark de latencia del protocolo (JSON-lines vs binario) si el
-    modelado masivo lo exige.
-5. HTTPS/TLS real para el transporte LAN (hoy: token sobre HTTP plano en
-   redes de confianza).
-6. Cancelación de operaciones largas (cancellation MCP) sobre el canal de
-   progreso.
+   modelado masivo lo exige.
 
 ## Cómo aportar una mejora
 

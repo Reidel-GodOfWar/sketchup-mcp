@@ -12,6 +12,14 @@
 #                     chunked — una línea JSON por chunk: notificaciones de
 #                     progreso {"progress": ...} y, al final, la respuesta
 #                     {"id": ..., "ok": ..., "result"/"error"}.
+#   POST /cancel    → body JSON {"id": <id>} (v1.5): pide cancelar el comando
+#                     con ese id (también requiere token).
+#
+# v1.5: HTTPS/TLS. Con tls: true el servidor envuelve cada conexión aceptada
+# en OpenSSL::SSL::SSLSocket con el certificado autofirmado generado por
+# HttpServer.generate_certificate! (certs/ junto al plugin, RSA-2048, 10
+# años, SAN con hostname + IPs locales). El cliente Python conecta con
+# https:// (verificar contra el .crt copiado, o modo LAN de confianza).
 #
 # Los comandos NO se ejecutan aquí: se encolan en Server.queue y los ejecuta
 # el poller del hilo principal de SketchUp (la API Ruby no es thread-safe).
@@ -58,18 +66,101 @@ module SketchupMCP
   class HttpServer
     attr_reader :port, :bind, :token
 
-    def initialize(port: DEFAULT_HTTP_PORT, token: '', bind: '0.0.0.0')
+    def initialize(port: DEFAULT_HTTP_PORT, token: '', bind: '0.0.0.0',
+                   tls: false, cert_path: nil, key_path: nil)
       @port = port
       @token = token.to_s
       @bind = bind
+      @tls = tls == true
+      @cert_path = cert_path
+      @key_path = key_path
       @server = nil
+      @ssl_context = nil
       @threads = []
       @mutex = Mutex.new
       @running = false
+      @started_at = nil
     end
 
     def running?
       @running
+    end
+
+    def tls?
+      @tls
+    end
+
+    def scheme
+      @tls ? 'https' : 'http'
+    end
+
+    def cert_path
+      @cert_path
+    end
+
+    # ----------------------------------------------------------------
+    # Certificado autofirmado (v1.5)
+    # ----------------------------------------------------------------
+
+    # Genera (una sola vez) un certificado autofirmado RSA-2048 con validez
+    # de 10 años y SAN con localhost + hostname + todas las IPv4 locales. El
+    # .crt hace a la vez de CA en el cliente (ssl cafile). Los archivos van a
+    # certs/ junto al plugin (carpeta de usuario, escribible).
+    # Devuelve [ruta_crt, ruta_key].
+    def self.generate_certificate!(force: false)
+      require 'openssl'
+      require 'fileutils'
+      dir = File.join(File.dirname(__FILE__), 'certs')
+      FileUtils.mkdir_p(dir)
+      cert_path = File.join(dir, 'sketchup_mcp.crt')
+      key_path = File.join(dir, 'sketchup_mcp.key')
+      return [cert_path, key_path] if !force && File.exist?(cert_path) && File.exist?(key_path)
+
+      key = OpenSSL::PKey::RSA.new(2048)
+      hostname = begin
+        Socket.gethostname.to_s
+      rescue StandardError
+        'sketchup'
+      end
+      hostname = 'sketchup' if hostname.empty?
+      name = OpenSSL::X509::Name.parse("/CN=SketchUp MCP #{hostname}")
+      cert = OpenSSL::X509::Certificate.new
+      cert.subject = name
+      cert.issuer = name # autofirmado: actúa como su propia CA
+      # Serial único (milisegundos + aleatorio): dos generaciones en el
+      # mismo segundo no deben producir el mismo certificado.
+      cert.serial = (Time.now.to_f * 1000).to_i + rand(1_000_000)
+      cert.version = 2
+      cert.not_before = Time.now - 3600
+      cert.not_after = Time.now + 10 * 365 * 24 * 3600
+      cert.public_key = key.public_key
+
+      ef = OpenSSL::X509::ExtensionFactory.new
+      ef.subject_certificate = cert
+      ef.issuer_certificate = cert
+      cert.add_extension(ef.create_extension('basicConstraints', 'CA:TRUE', true))
+      cert.add_extension(ef.create_extension('keyUsage', 'digitalSignature,keyCertSign', true))
+      cert.add_extension(ef.create_extension('extendedKeyUsage', 'serverAuth'))
+      san = ["DNS:localhost", "DNS:#{hostname}"]
+      begin
+        Socket.ip_address_list.select { |a| a.ipv4? }.each do |addr|
+          san << "IP:#{addr.ip_address}"
+        end
+      rescue StandardError
+        nil
+      end
+      cert.add_extension(ef.create_extension('subjectAltName', san.join(',')))
+      cert.sign(key, OpenSSL::Digest.new('SHA256'))
+
+      File.write(cert_path, cert.to_pem)
+      File.write(key_path, key.to_pem)
+      begin
+        File.chmod(0o600, key_path)
+        File.chmod(0o644, cert_path)
+      rescue StandardError
+        nil # Windows ignora chmod
+      end
+      [cert_path, key_path]
     end
 
     def start
@@ -84,6 +175,29 @@ module SketchupMCP
         )
         return false
       end
+      if @tls
+        begin
+          require 'openssl'
+        rescue LoadError
+          UI.messagebox('SketchUp MCP HTTPS: esta instalación de Ruby no incluye ' \
+                        'OpenSSL; no se puede activar TLS.', MB_OK)
+          return false
+        end
+        begin
+          ctx = OpenSSL::SSL::SSLContext.new
+          ctx.cert = OpenSSL::X509::Certificate.new(File.read(@cert_path))
+          ctx.key = OpenSSL::PKey::RSA.new(File.read(@key_path))
+          if ctx.respond_to?(:min_version=)
+            ctx.min_version = OpenSSL::SSL::TLS1_2_VERSION
+          end
+          @ssl_context = ctx
+        rescue StandardError => e
+          UI.messagebox("SketchUp MCP HTTPS: no se pudo cargar el certificado " \
+                        "(#{e.message}). Genera uno nuevo con «Activar HTTPS...».",
+                        MB_OK)
+          return false
+        end
+      end
       begin
         @server = TCPServer.new(@bind, @port)
       rescue Errno::EADDRINUSE
@@ -92,6 +206,9 @@ module SketchupMCP
         return false
       end
       @running = true
+      @started_at = Time.now.to_f
+      SketchupMCP.event_log.push(:info,
+                                 "Servidor HTTP#{'S' if @tls} activo en #{@bind}:#{@port}")
       @accept_thread = Thread.new { accept_loop }
       true
     end
@@ -99,6 +216,7 @@ module SketchupMCP
     def stop
       return false unless @running
       @running = false
+      SketchupMCP.event_log.push(:info, 'Servidor HTTP detenido')
       begin
         @server.close if @server
       rescue StandardError
@@ -117,8 +235,11 @@ module SketchupMCP
         running: @running,
         port: @port,
         bind: @bind,
+        tls: @tls,
+        scheme: scheme,
         token_set: !@token.empty?,
-        clients: @mutex.synchronize { @threads.length }
+        clients: @mutex.synchronize { @threads.length },
+        uptime: @started_at ? (Time.now.to_f - @started_at).round(1) : nil
       }
     end
 
@@ -131,15 +252,43 @@ module SketchupMCP
         rescue StandardError
           break
         end
-        t = Thread.new(client) { |sock| handle_connection(sock) }
-        @mutex.synchronize { @threads << t }
-        Thread.new(t) do |tt| # limpieza al terminar
-          tt.join
-          @mutex.synchronize { @threads.delete(tt) }
+        if @ssl_context
+          Thread.new(client) do |raw|
+            begin
+              ssl = OpenSSL::SSL::SSLSocket.new(raw, @ssl_context)
+              ssl.sync_close = true
+              ssl.accept
+              serve_client(ssl)
+            rescue StandardError
+              begin
+                raw.close
+              rescue StandardError
+                nil
+              end
+            end
+          end
+        else
+          Thread.new(client) { |sock| serve_client(sock) }
         end
       end
     rescue StandardError
       nil
+    end
+
+    # Registra el hilo de una conexión aceptada y la atiende.
+    def serve_client(sock)
+      t = Thread.current
+      @mutex.synchronize { @threads << t }
+      begin
+        handle_connection(sock)
+      ensure
+        @mutex.synchronize { @threads.delete(t) }
+        begin
+          sock.close
+        rescue StandardError
+          nil
+        end
+      end
     end
 
     # ------------------------------------------------------------------
@@ -221,8 +370,41 @@ module SketchupMCP
           ok: true,
           plugin: PLUGIN_NAME,
           version: VERSION,
-          sketchup: Sketchup.version.to_s
+          sketchup: Sketchup.version.to_s,
+          tls: @tls
         })
+        return keep_alive?(headers)
+      end
+
+      if path == '/cancel'
+        unless authorized?(headers)
+          respond_json(sock, 401, {
+            ok: false,
+            error: 'Token de acceso inválido o ausente. Envía la cabecera ' \
+                   'Authorization: Bearer <token> (o X-SketchUp-Token).'
+          })
+          return false
+        end
+        if method != 'POST'
+          respond_json(sock, 405, { ok: false, error: 'Usa POST para /cancel' })
+          return keep_alive?(headers)
+        end
+        data = begin
+          JsonMin.parse(body)
+        rescue JsonMin::ParseError => e
+          respond_json(sock, 400, { ok: false, error: "JSON inválido: #{e.message}" })
+          return keep_alive?(headers)
+        end
+        id = data.is_a?(Hash) ? data['id'] : nil
+        if id.nil?
+          respond_json(sock, 400, {
+            ok: false,
+            error: "Falta 'id' (el id del comando en curso que se quiere cancelar)"
+          })
+        else
+          Server.request_cancel(id)
+          respond_json(sock, 200, { ok: true, cancel_requested: id })
+        end
         return keep_alive?(headers)
       end
 
@@ -263,6 +445,8 @@ module SketchupMCP
       req = Request.new(nil, data['id'], data['command'], data['args'],
                         sink: sink, wants_progress: data['progress'] == true)
       Server.queue << req
+      SketchupMCP.event_log.push(:info,
+                                 "HTTP: #{data['command']} encolado (id #{data['id']})")
 
       # Cabeceras de la respuesta en streaming (ndjson por chunks).
       begin

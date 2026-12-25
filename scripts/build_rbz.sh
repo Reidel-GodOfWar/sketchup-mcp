@@ -15,7 +15,7 @@ set -euo pipefail
 PLUGIN_DIR="$(cd "$(dirname "$0")/../plugin" && pwd)"
 OUT_DIR="${1:-dist}"
 NAME="sketchup_mcp_plugin"
-VERSION="1.4.0"
+VERSION="1.5.0"
 
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/${NAME}-${VERSION}.rbz"
@@ -28,7 +28,10 @@ OUT_ABS="$(cd "$OUT_DIR" && pwd)/${NAME}-${VERSION}.rbz"
 cd "$PLUGIN_DIR"
 
 if command -v zip >/dev/null 2>&1; then
-  zip -r -q "$OUT_ABS" sketchup_mcp.rb sketchup_mcp/
+  # Los certificados TLS generados en el equipo del usuario NO van en el
+  # .rbz (se crean al activar HTTPS en el menú del plugin).
+  zip -r -q "$OUT_ABS" sketchup_mcp.rb sketchup_mcp/ \
+    -x "sketchup_mcp/certs/*" -x "sketchup_mcp/certs/"
   echo "Creado: $OUT (con zip)"
   if command -v unzip >/dev/null 2>&1; then
     unzip -l "$OUT_ABS"
@@ -41,10 +44,12 @@ import zipfile
 
 out = sys.argv[1]
 # El CWD ya es plugin/ (cd arriba): las rutas del zip son relativas a él.
+# Se excluye certs/ (certificados TLS generados localmente, no del plugin).
 entries = ['sketchup_mcp.rb'] + sorted(
     os.path.join(dirpath, name)
     for dirpath, _dirnames, filenames in os.walk('sketchup_mcp')
     for name in filenames
+    if 'certs' not in os.path.relpath(dirpath, 'sketchup_mcp').split(os.sep)
 )
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
     for entry in entries:

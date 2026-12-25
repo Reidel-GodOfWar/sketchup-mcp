@@ -1,5 +1,5 @@
 {
-  "_comment": "Cliente remoto (v1.4): ejecuta el servidor MCP en OTRA máquina de la LAN y controla el SketchUp del equipo donde está el plugin. Requisitos: 1) en el equipo con SketchUp, activa Extensiones → SketchUp MCP → Servidor HTTP (LAN) y copia el token (Ver dirección y token...); 2) sustituye 192.168.1.50 por la IP de ese equipo y TU-TOKEN por el token real. El puerto HTTP por defecto es 9872.",
+  "_comment": "Cliente remoto (v1.4/v1.5): ejecuta el servidor MCP en OTRA máquina de la LAN y controla el SketchUp del equipo donde está el plugin. Requisitos: 1) en el equipo con SketchUp, activa Extensiones → SketchUp MCP → Servidor HTTP (LAN) y copia el token (Ver dirección y token...); 2) sustituye 192.168.1.50 por la IP de ese equipo y TU-TOKEN por el token real. El puerto HTTP por defecto es 9872. OPCIONAL (v1.5): si activaste HTTPS en el plugin («Activar HTTPS (certificado propio)»), añade \"--sketchup-tls\" a args (y \"--sketchup-cafile\", \"RUTA\\al\\sketchup_mcp.crt\" si copiaste el certificado y quieres verificación estricta).",
   "mcpServers": {
     "sketchup": {
       "command": "python",

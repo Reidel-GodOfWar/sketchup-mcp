@@ -10,6 +10,7 @@ require File.join(File.dirname(__FILE__), 'json_min')
 require File.join(File.dirname(__FILE__), 'server')
 require File.join(File.dirname(__FILE__), 'http_server')
 require File.join(File.dirname(__FILE__), 'commands')
+require File.join(File.dirname(__FILE__), 'status_panel')
 
 module SketchupMCP
   # Se ejecuta al cargar el plugin en cada arranque de SketchUp.
@@ -39,6 +40,7 @@ module SketchupMCP
     menu.add_item('Iniciar servidor MCP') { start_server }
     menu.add_item('Detener servidor MCP') { stop_server }
     menu.add_separator
+    menu.add_item('Panel de estado') { StatusPanel.toggle }
     menu.add_item('Estado del servidor...') { show_status }
     menu.add_item('Cambiar puerto...') { change_port }
     menu.add_separator
@@ -50,6 +52,9 @@ module SketchupMCP
     http.add_item('Configurar token de acceso...') { configure_http_token }
     http.add_item('Cambiar puerto HTTP...') { change_http_port }
     http.add_item('Ver dirección y token...') { show_http_info }
+    http.add_separator
+    http.add_item('Activar HTTPS (certificado propio)') { enable_https }
+    http.add_item('Desactivar HTTPS') { disable_https }
 
     menu.add_separator
     menu.add_item('Probar conexión (ping)') { test_ping }
@@ -82,8 +87,24 @@ module SketchupMCP
   end
 
   # ------------------------------------------------------------------
-  # Servidor HTTP (LAN) — v1.4
+  # Servidor HTTP (LAN) — v1.4 · HTTPS/TLS — v1.5
   # ------------------------------------------------------------------
+
+  # Construye el servidor HTTP con los ajustes guardados: puerto, token,
+  # interfaz y modo TLS (certificado autofirmado propio).
+  def self.build_http_server
+    tls = load_setting('https', false) == true
+    cert = load_setting('https_cert', '').to_s
+    key = load_setting('https_key', '').to_s
+    HttpServer.new(
+      port: load_setting('http_port', DEFAULT_HTTP_PORT).to_i,
+      token: load_setting('http_token', '').to_s,
+      bind: load_setting('http_bind', '0.0.0.0').to_s,
+      tls: tls,
+      cert_path: tls && !cert.empty? ? cert : nil,
+      key_path: tls && !key.empty? ? key : nil
+    )
+  end
 
   def self.start_http_server(interactive = true)
     token = load_setting('http_token', '').to_s
@@ -92,17 +113,16 @@ module SketchupMCP
       return if token.nil? # cancelado
       save_setting('http_token', token)
     end
-    port = load_setting('http_port', DEFAULT_HTTP_PORT).to_i
-    bind = load_setting('http_bind', '0.0.0.0').to_s
-    @http_server = HttpServer.new(port: port, token: token, bind: bind)
+    @http_server = build_http_server
     if @http_server.start
       save_setting('http_enabled', true)
       if interactive
+        scheme = @http_server.scheme
         UI.messagebox(
-          "Servidor HTTP activo en #{bind}:#{port}\n\n" \
+          "Servidor #{scheme.upcase} activo en #{@http_server.bind}:#{@http_server.port}\n\n" \
           "Desde otra máquina de la LAN:\n" \
-          "  GET  http://#{lan_ip}:#{port}/health\n" \
-          "  POST http://#{lan_ip}:#{port}/command\n" \
+          "  GET  #{scheme}://#{lan_ip}:#{@http_server.port}/health\n" \
+          "  POST #{scheme}://#{lan_ip}:#{@http_server.port}/command\n" \
           "  Cabecera: Authorization: Bearer <token>\n\n" \
           'Consulta el token en «Ver dirección y token...».',
           MB_OK
@@ -113,11 +133,11 @@ module SketchupMCP
     end
   end
 
-  def self.stop_http_server
+  def self.stop_http_server(interactive = true)
     if @http_server && @http_server.stop
       save_setting('http_enabled', false)
-      UI.messagebox('Servidor HTTP detenido.', MB_OK)
-    else
+      UI.messagebox('Servidor HTTP detenido.', MB_OK) if interactive
+    elsif interactive
       UI.messagebox('El servidor HTTP no estaba activo.', MB_OK)
     end
   end
@@ -137,11 +157,7 @@ module SketchupMCP
     save_setting('http_token', token)
     was_running = @http_server && @http_server.running?
     @http_server.stop if was_running
-    @http_server = HttpServer.new(
-      port: load_setting('http_port', DEFAULT_HTTP_PORT).to_i,
-      token: token,
-      bind: load_setting('http_bind', '0.0.0.0').to_s
-    )
+    @http_server = build_http_server
     @http_server.start if was_running
     UI.messagebox(
       "Token guardado.\n\n#{'Servidor HTTP reiniciado con el nuevo token.' if was_running}",
@@ -164,26 +180,28 @@ module SketchupMCP
     save_setting('http_port', port)
     was_running = @http_server && @http_server.running?
     @http_server.stop if was_running
-    @http_server = HttpServer.new(
-      port: port,
-      token: load_setting('http_token', '').to_s,
-      bind: load_setting('http_bind', '0.0.0.0').to_s
-    ) if was_running
+    @http_server = build_http_server if was_running
     @http_server.start if was_running
     UI.messagebox("Puerto HTTP cambiado a #{port}.", MB_OK)
   end
 
   def self.show_http_info
     running = @http_server && @http_server.running?
+    tls = load_setting('https', false) == true
+    scheme = tls ? 'https' : 'http'
     token = load_setting('http_token', '').to_s
+    cert = load_setting('https_cert', '').to_s
     UI.messagebox(
       "Servidor HTTP (LAN): #{running ? 'ACTIVO' : 'DETENIDO'}\n" \
+      "Esquema: #{scheme.upcase}\n" \
       "Puerto: #{load_setting('http_port', DEFAULT_HTTP_PORT)}\n" \
       "Interfaz: #{load_setting('http_bind', '0.0.0.0')}\n" \
       "IP de esta máquina: #{lan_ip}\n\n" \
-      "Endpoint: http://#{lan_ip}:#{load_setting('http_port', DEFAULT_HTTP_PORT)}/command\n" \
-      "Token: #{token.empty? ? '(sin configurar)' : token}\n\n" \
-      'Usa el token en la configuración del cliente IA ' \
+      "Endpoint: #{scheme}://#{lan_ip}:#{load_setting('http_port', DEFAULT_HTTP_PORT)}/command\n" \
+      "Token: #{token.empty? ? '(sin configurar)' : token}\n" +
+      (tls && !cert.empty? ? "\nCertificado TLS: #{cert}\n" \
+        'Cópialo al equipo cliente y úsalo con SKETCHUP_MCP_CAFILE.' : '') +
+      "\nUsa el token en la configuración del cliente IA " \
       '(SKETCHUP_MCP_TOKEN).',
       MB_OK
     )
@@ -203,6 +221,49 @@ module SketchupMCP
     token.length >= 8 ? token : nil
   end
 
+  # ------------------------------------------------------------------
+  # HTTPS/TLS (v1.5): certificado autofirmado propio para el servidor LAN
+  # ------------------------------------------------------------------
+
+  def self.enable_https
+    begin
+      cert_path, key_path = HttpServer.generate_certificate!
+    rescue StandardError => e
+      UI.messagebox("No se pudo generar el certificado TLS: #{e.message}", MB_OK)
+      return
+    end
+    save_setting('https', true)
+    save_setting('https_cert', cert_path)
+    save_setting('https_key', key_path)
+    was_running = @http_server && @http_server.running?
+    @http_server.stop if was_running
+    @http_server = build_http_server
+    @http_server.start if was_running
+    SketchupMCP.event_log.push(:info, 'HTTPS activado para el servidor LAN')
+    UI.messagebox(
+      "HTTPS activado para el servidor HTTP (LAN).\n\n" \
+      "Certificado: #{cert_path}\n\n" \
+      "La URL pasa a ser https://#{lan_ip}:#{load_setting('http_port', DEFAULT_HTTP_PORT)}\n\n" \
+      "Para verificación estricta en el cliente, copia el archivo .crt al " \
+      'equipo remoto y configúralo con SKETCHUP_MCP_CAFILE (o --sketchup-cafile).\n\n' +
+      (was_running ? 'El servidor se ha reiniciado en modo HTTPS.' : 'Se usará HTTPS la próxima vez que actives el servidor HTTP.'),
+      MB_OK
+    )
+  end
+
+  def self.disable_https
+    save_setting('https', false)
+    was_running = @http_server && @http_server.running?
+    @http_server.stop if was_running
+    @http_server = build_http_server
+    @http_server.start if was_running
+    SketchupMCP.event_log.push(:info, 'HTTPS desactivado (HTTP plano)')
+    UI.messagebox(
+      "HTTPS desactivado#{'. Servidor HTTP reiniciado en HTTP plano.' if was_running}",
+      MB_OK
+    )
+  end
+
   # Primera IPv4 no-loopback de esta máquina (informativo; puede fallar en
   # equipos sin red — se ignora con elegancia).
   def self.lan_ip
@@ -220,10 +281,13 @@ module SketchupMCP
     UI.messagebox(
       "Servidor MCP (TCP local): #{state}\n" \
       "Puerto: #{s[:port]}\n" \
-      "Clientes conectados: #{s[:clients]}\n\n" \
+      "Clientes conectados: #{s[:clients]}\n" \
+      "Comando en curso: #{s[:current_command] || 'ninguno'}\n\n" \
       "Servidor HTTP (LAN): #{hstate}\n" \
+      "Esquema: #{(h[:scheme] || 'http').upcase}\n" \
       "Puerto HTTP: #{h[:port] || DEFAULT_HTTP_PORT}\n\n" \
-      "Comandos disponibles: #{Commands.names.length}",
+      "Comandos disponibles: #{Commands.names.length}\n\n" \
+      'Consejo: el «Panel de estado» muestra esta información en vivo.',
       MB_OK
     )
   end
@@ -248,22 +312,39 @@ module SketchupMCP
     UI.messagebox("Puerto cambiado a #{port}.", MB_OK)
   end
 
+  # Ping SIN bloquear el hilo principal: el despacho de comandos corre en
+  # el hilo principal (poller), así que un gets sincrónico aquí sería un
+  # interbloqueo. El hilo hace el ping y el resultado se muestra con un
+  # timer de un solo disparo (que sí corre en el hilo principal).
   def self.test_ping
     require 'socket'
-    begin
-      sock = TCPSocket.new('127.0.0.1', @server.port)
-      sock.puts(JsonMin.generate({ id: 1, command: 'ping', args: {} }))
-      response = sock.gets
-      sock.close
-      data = JsonMin.parse(response)
-      if data['ok']
-        UI.messagebox("Conexión correcta ✓\n\nRespuesta: #{response.strip}", MB_OK)
-      else
-        UI.messagebox("El servidor respondió con error:\n#{response}", MB_OK)
+    port = @server.port
+    Thread.new do
+      result = nil
+      begin
+        t0 = Time.now.to_f
+        sock = TCPSocket.new('127.0.0.1', port)
+        sock.puts(JsonMin.generate({ id: -99_000, command: 'ping', args: {} }))
+        response = sock.gets
+        sock.close
+        ms = ((Time.now.to_f - t0) * 1000.0).round(1)
+        data = begin
+          JsonMin.parse(response.to_s)
+        rescue StandardError
+          {}
+        end
+        result = if data['ok']
+                   "Conexión correcta ✓ (#{ms} ms)\n\nRespuesta: #{response.to_s.strip}"
+                 else
+                   "El servidor respondió con error:\n#{response}"
+                 end
+      rescue StandardError => e
+        result = "No se pudo conectar: #{e.message}"
       end
-    rescue StandardError => e
-      UI.messagebox("No se pudo conectar: #{e.message}", MB_OK)
+      SketchupMCP.event_log.push(:ok, "Ping de menú completado (#{result.include?('correcta') ? 'OK' : 'fallo'})")
+      UI.start_timer(0, false) { UI.messagebox(result, MB_OK) }
     end
+    nil
   end
 
   def self.show_about
@@ -293,11 +374,7 @@ module SketchupMCP
     return unless load_setting('http_enabled', false)
     token = load_setting('http_token', '').to_s
     return if token.empty? # sin token no hay servidor HTTP (seguridad)
-    @http_server = HttpServer.new(
-      port: load_setting('http_port', DEFAULT_HTTP_PORT).to_i,
-      token: token,
-      bind: load_setting('http_bind', '0.0.0.0').to_s
-    )
+    @http_server = build_http_server
     @http_server.start
   end
 

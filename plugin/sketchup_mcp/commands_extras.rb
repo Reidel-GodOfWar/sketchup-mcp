@@ -83,6 +83,10 @@ module SketchupMCP
         if handler.nil?
           raise ArgumentError, "Comando desconocido en batch[#{idx}]: #{item['command']}"
         end
+        # v1.5: cancelación cooperativa — el cliente puede pedir abortar el
+        # batch en cualquier momento (línea {"cancel": id}); se comprueba
+        # entre pasos y el dispatch revierte TODO el batch (atómico).
+        Server.check_cancel!
         # v1.4: notificación de progreso por paso (solo si el cliente la
         # pidió con "progress": true en la petición).
         if wants_progress
@@ -99,6 +103,8 @@ module SketchupMCP
             index: idx, command: item['command'], ok: true,
             result: handler.call(resolved)
           }
+        rescue SketchupMCP::CancelledError
+          raise # no se envuelve: dispatch la convierte en aborto limpio
         rescue StandardError => e
           raise ArgumentError,
                 "Fallo en batch[#{idx}] (#{item['command']}): #{e.class}: #{e.message}"

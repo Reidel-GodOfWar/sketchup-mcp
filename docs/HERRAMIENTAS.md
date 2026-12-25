@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-88 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+90 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
@@ -272,6 +272,38 @@ restar hueco sin conocer entityIDs de antemano.
   rápidos.
 - Recetas `execute_ruby` para casos degenerados en
   [RECETAS_RUBY.md](RECETAS_RUBY.md).
+
+## Novedades v1.5.0
+
+### Panel de estado (dentro de SketchUp)
+
+| Herramienta | Descripción |
+| --- | --- |
+| `show_status_panel(open?)` | Abre (o cierra con `open: false`) la ventana de estado en vivo: servidores TCP/LAN, comando en curso con botón Cancelar, botones de control, ping y log de los últimos eventos |
+
+También desde el menú: *Extensiones → SketchUp MCP → Panel de estado*.
+
+### Cancelación de operaciones largas
+
+| Herramienta | Descripción |
+| --- | --- |
+| `cancel_operation()` | Pide abortar el comando en curso (batch o booleana). El plugin la comprueba entre pasos y en el motor booleano, revierte TODO el modelo con `abort_operation` y la operación original responde con un error de cancelación. No bloquea: se puede llamar mientras la operación espera |
+
+Protocolo (para clientes sin MCP): línea `{"cancel": <id>}` por TCP o
+`POST /cancel {"id": <id>}` por HTTP (con token).
+
+### HTTPS/TLS para la LAN
+
+- En el plugin: *Servidor HTTP (LAN) → Activar HTTPS (certificado propio)*
+  (genera certificado autofirmado RSA-2048 válido 10 años).
+- En el servidor MCP: `--sketchup-tls` (o `SKETCHUP_MCP_TLS=1`);
+  `--sketchup-cafile <cert.crt>` para verificación estricta.
+
+### Diagnóstico ampliado
+
+`get_server_status` añade `queue`, `uptime` y `current_command` en TCP, y
+`tls`/`scheme` en HTTP; `get_bridge_status` añade el transporte efectivo,
+`tls`, `tls_cafile` y `current_command`.
 
 ## Ejemplos de invocación (lo que ve la IA)
 
