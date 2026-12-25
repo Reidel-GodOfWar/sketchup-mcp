@@ -34,23 +34,31 @@ def start_mock(port: int, http_port: int | None = None,
     proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    for _ in range(50):
+    # El puerto TCP abre un instante antes que el HTTP: hay que reintentar
+    # CON pausas. El bucle antiguo giraba 50 veces sin dormir cuando el TCP
+    # ya respondía pero el HTTP aún no (carrera), y agotaba el contador en
+    # milisegundos («no abrió el puerto a tiempo» intermitente en CI).
+    for _ in range(150):
+        ready = False
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                 if http_port:
                     try:
                         with socket.create_connection(("127.0.0.1", http_port),
-                                                      timeout=0.2):
-                            return proc
+                                                       timeout=0.2):
+                            ready = True
                     except OSError:
                         pass
                 else:
-                    return proc
+                    ready = True
         except OSError:
-            if proc.poll() is not None:
-                out = proc.stdout.read() if proc.stdout else ""
-                raise RuntimeError(f"El mock murió al arrancar:\n{out}")
-            time.sleep(0.1)
+            pass
+        if ready:
+            return proc
+        if proc.poll() is not None:
+            out = proc.stdout.read() if proc.stdout else ""
+            raise RuntimeError(f"El mock murió al arrancar:\n{out}")
+        time.sleep(0.1)
     proc.kill()
     raise RuntimeError("El mock no abrió el puerto a tiempo.")
 
