@@ -29,6 +29,8 @@ El sistema tiene tres procesos que colaboran:
 | `sketchup_mcp/commands_v12.rb` / `commands_booleans.rb` | v1.2.0 (matrices, selección, cotas...) / v1.3.0 (booleanas) |
 | `sketchup_mcp/solid_ops.rb` | Motor CSG en Ruby puro: cortes, clasificación por paridad de rayos, fusión coplanaria y aceleración por bboxes (v1.4) |
 | `sketchup_mcp/commands_models.rb` | v1.4: multi-modelo y estado del servidor |
+| `sketchup_mcp/measurements.rb` | v1.7: motor de mediciones en Ruby puro — unidades (familias mm/cm/m/in/ft con redondeo solo al final), geometría (área Newell con agujeros, triangulación abanico/ear-clip, volumen por divergencia con verificación manifold de cáscara), adaptadores de la API con `respond_to?` (funciona igual contra el mock) y extracción con transformaciones acumuladas + rutas de instancia |
+| `sketchup_mcp/commands_measurements.rb` | v1.7: los 9 comandos de medición/clasificación sobre el motor (contratos §7.7), paginación tipo `list_entities` y auditoría `measurement.*` |
 
 ### El problema del threading de SketchUp
 
@@ -118,6 +120,7 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 | `tools_extras.py` | v1.1.0: herramientas nuevas + recursos y prompts MCP |
 | `tools_v12.py` / `tools_booleans.py` / `tools_templates.py` | v1.2.0 / v1.3.0 (matrices, estilos... / booleanas / plantillas) |
 | `tools_models.py` | v1.4: multi-modelo y diagnóstico |
+| `tools_measurements.py` | v1.7: las nueve herramientas del motor de mediciones (medición, clasificación y validación) |
 | `templates.py` | Definición de las plantillas paramétricas (expansión a batch) |
 
 ### Bridge TCP/HTTP

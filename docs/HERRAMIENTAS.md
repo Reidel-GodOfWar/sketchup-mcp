@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-90 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+101 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
@@ -389,3 +389,76 @@ aditivos:
 > La denegación de `execute_ruby`, los 403 del HTTP sin cliente vinculado
 > y el paso a paso de migración están en `docs/MIGRACION_V160.md`; el
 > modelo completo en `docs/SEGURIDAD.md`.
+
+## v1.7.0 — Measurement Engine
+
+Nueve herramientas de medición (101 en total). Todas comparten el
+contrato de trazabilidad: cada métrica lleva `measurement_id`,
+`entity_ref` (con `persistent_id` e `instance_path`), `value` con su
+`unit` (y `value_internal` en pulgadas), `method` de cálculo, `status`
+(`measured`/`derived`), `confidence`, `rule_id` y `warnings`.
+
+### Unidades
+
+El parámetro `unit` acepta una base de longitud (`mm`, `cm`, `m`, `in`,
+`ft`) o un área/volumen derivado (`m2`, `ft2`, `m3`, `cm3`...): la base
+define la familia completa (`unit: "m"` → longitudes en m, áreas en m2,
+volúmenes en m3). Por defecto pulgadas (unidad interna de SketchUp). El
+cálculo se hace en pulgadas con precisión completa; solo el valor final
+se redondea (decimales documentados por unidad).
+
+### Medición (permiso `measurements.read` — todos los perfiles)
+
+- **`measure_entity(entity_id, unit?, include_hidden?)`** — una entidad
+  con métricas según su tipo: cara (área neta con agujeros, bruta,
+  perímetro), arista (longitud), grupo/componente (volumen certificado
+  solo si la cáscara está cerrada, dimensiones bbox, agregados del
+  subárbol). Anidamientos y escalas resueltos a coordenadas globales.
+- **`measure_selection(unit?)`** — la selección actual, con totales
+  aditivos derivados (áreas, perímetros, longitudes y volúmenes;
+  nunca dimensiones de bbox).
+- **`measure_geometry(parent?, unit?, include_hidden?, type?, layer?,
+  material?, classification?, limit, after?, include_vertices?)`** —
+  extracción detallada por entidad para diagnóstico, con filtros y
+  paginación por cursor (`after`), igual que `list_entities`.
+- **`get_model_measurements(unit?, include_hidden?)`** — hoja de
+  agregados calculada en Ruby (sin transferir la malla): totales,
+  desgloses por material/lado de cara, capa y clasificación,
+  desglose por definición de componente (volumen de definición en
+  coordenadas locales + total global, sin promedios), curvas, bbox,
+  dimensiones y cotas de elevación, sólidos no manifold, conjuntos
+  duplicados y advertencias.
+- **`validate_measurements(unit?)`** — issues con severidad
+  (error/warning/info), entidad y sugerencia: cáscaras no manifold,
+  geometría duplicada (advertida, nunca deduplicada en silencio),
+  transformaciones degeneradas, aristas de longitud cero, áreas
+  negativas y grupos sin clasificar.
+
+> Volumen honesto: un sólido cuya cáscara no está cerrada NO emite
+> volumen (ni 0.0); se expresa con `closed_shell: false` +
+> `warnings: ["not_manifold"]`. La geometría no manifold jamás se
+> presenta como volumen exacto.
+
+### Clasificación y metadatos
+
+- **`classify_entity(entity_id, classification, discipline?, level?,
+  zone?, system?, include?, review_state?, source?, entity_ids?)`** —
+  escribe el diccionario `skmcp_measure` con clase del catálogo (wall,
+  floor, roof, door, window, beam, column, slab, staircase, room,
+  furniture, other) y procedencia (`manual`, `rule:<id>`,
+  `ai_suggestion`) con fecha (permiso `measurements.manage`;
+  modelador/editor/admin — el observador puede medir pero no clasificar;
+  audita `measurement.classified`). Acepta lote con `entity_ids`.
+- **`set_entity_metadata(entity_id, metadata)`** — escribe claves del
+  catálogo de metadatos; rechaza claves o valores no permitidos con
+  explicación (audita `measurement.metadata`).
+- **`get_entity_metadata(entity_id)`** — clasificación y diccionario
+  completo (`measurements.read`).
+- **`find_unclassified_entities(limit, after?, include_hidden?,
+  suggest?)`** — entidades medibles sin clasificar con sugerencias por
+  nombre/definición (`name_heuristic_v1` → 'Muro norte' → `wall`).
+  Las sugerencias NUNCA se aplican solas: confírmalas con
+  `classify_entity` usando `source: "rule:name_heuristic_v1"`.
+
+> Las entidades con `include=false` se excluyen de los agregados y se
+> contabilizan en `excluded_by_flag` con su advertencia.

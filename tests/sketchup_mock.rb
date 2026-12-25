@@ -103,7 +103,40 @@ module Geom
 
     # Composición: (a * b) aplica b primero y luego a (como la API real).
     # Layout del mock: elemento (i, j) en tarray[j*4 + i] (column-major).
+    # v1.7: `*` con puntos/vectores está abajo; la composición de
+    # transformaciones vive en multiply_transformation.
+
+    # Escalas por eje (las usa get_entity_info; en la API real existen).
+    def xscale; Math.sqrt(@tarray[0]**2 + @tarray[4]**2 + @tarray[8]**2); end
+    def yscale; Math.sqrt(@tarray[1]**2 + @tarray[5]**2 + @tarray[9]**2); end
+    def zscale; Math.sqrt(@tarray[2]**2 + @tarray[6]**2 + @tarray[10]**2); end
+
+    # v1.7: multiplicación por punto/vector (API real:
+    # Transformation#*(Geom::Point3d / Geom::Vector3d)). El layout del
+    # mock es column-major (M·p), igual que aplica la API real sobre
+    # puntos: los vectores ignoran la traslación.
     def *(other)
+      a = @tarray
+      if other.is_a?(Point3d)
+        x, y, z = other.x, other.y, other.z
+        return Point3d.new(
+          a[0] * x + a[4] * y + a[8] * z + a[12],
+          a[1] * x + a[5] * y + a[9] * z + a[13],
+          a[2] * x + a[6] * y + a[10] * z + a[14]
+        )
+      end
+      if other.is_a?(Vector3d)
+        x, y, z = other.x, other.y, other.z
+        return Vector3d.new(
+          a[0] * x + a[4] * y + a[8] * z,
+          a[1] * x + a[5] * y + a[9] * z,
+          a[2] * x + a[6] * y + a[10] * z
+        )
+      end
+      multiply_transformation(other)
+    end
+
+    def multiply_transformation(other)
       a = @tarray
       b = other.tarray
       r = Transformation.new
@@ -118,11 +151,6 @@ module Geom
       end
       r
     end
-
-    # Escalas por eje (las usa get_entity_info; en la API real existen).
-    def xscale; Math.sqrt(@tarray[0]**2 + @tarray[4]**2 + @tarray[8]**2); end
-    def yscale; Math.sqrt(@tarray[1]**2 + @tarray[5]**2 + @tarray[9]**2); end
-    def zscale; Math.sqrt(@tarray[2]**2 + @tarray[6]**2 + @tarray[10]**2); end
   end
 
   class BoundingBox
@@ -176,6 +204,25 @@ class MockEntity
   def material; @material_name; end
   def material=(m); @material_name = m.respond_to?(:name) ? m.name : m; end
   def bounds; Geom::BoundingBox.new; end
+
+  # ---- v1.7 (Measurement Engine) ----------------------------------
+  # persistent_id: en SketchUp real es un String estable entre sesiones
+  # (SU 2020.1+); el mock lo emula derivado del entityID.
+  def persistent_id; "pid-#{@entityID}"; end
+
+  # Diccionarios de atributos (API real: Entity#set_attribute/get_attribute).
+  # Hash por entidad (las instancias de componente NO comparten el de la
+  # definición, igual que la API real).
+  def set_attribute(dict, key, value)
+    @attributes ||= {}
+    @attributes[dict.to_s] ||= {}
+    @attributes[dict.to_s][key.to_s] = value
+    true
+  end
+  def get_attribute(dict, key, default = nil)
+    @attributes ||= {}
+    @attributes.fetch(dict.to_s, {}).fetch(key.to_s, default)
+  end
 end
 
 class MockEdge < MockEntity
@@ -204,10 +251,17 @@ class MockEdge < MockEntity
 end
 
 class MockFace < MockEntity
-  attr_accessor :vertex_pts
+  attr_accessor :vertex_pts, :hole_rings
   def initialize(model, pts)
     super(model)
     @vertex_pts = pts
+    @hole_rings = [] # v1.7: anillos de agujeros (arrays de Point3d)
+  end
+  # v1.7: cara con agujero — recibe un anillo de puntos. El agujero debe
+  # venir con viento OPUESTO al contorno (como la API real).
+  def add_hole(pts)
+    @hole_rings << pts
+    self
   end
   def vertices; @vertex_pts.map { |p| MockEdge::VertexRef.new(p) }; end
   # memoizado: extract_faces compara los loops internos con la MISMA
@@ -220,6 +274,22 @@ class MockFace < MockEntity
       loop_obj
     end
   end
+  # loops: exterior + agujeros (API real: face.loops incluye ambos).
+  def loops
+    [outer_loop] + hole_loop_objs
+  end
+  def hole_loop_objs
+    @hole_rings.map do |pts|
+      loop_obj = Object.new
+      verts = pts.map { |p| MockEdge::VertexRef.new(p) }
+      loop_obj.define_singleton_method(:vertices) { verts }
+      loop_obj
+    end
+  end
+  # Material trasero (API real: Face#back_material; Face#material es el
+  # frontal, ya heredado de MockEntity).
+  def back_material; @back_material_name; end
+  def back_material=(m); @back_material_name = m.respond_to?(:name) ? m.name : m; end
   def normal
     a = @vertex_pts[0]; b = @vertex_pts[1]; c = @vertex_pts[2]
     return Geom::Vector3d.new(0, 0, 1) if a.nil? || b.nil? || c.nil?
@@ -230,11 +300,6 @@ class MockFace < MockEntity
       u[2] * v[0] - u[0] * v[2],
       u[0] * v[1] - u[1] * v[0]
     ).normalize
-  end
-  # loops: el mock no modela agujeros, así que solo el contorno exterior
-  # (solid_ops comprueba respond_to?(:loops) y salta los bucles internos).
-  def loops
-    [outer_loop]
   end
   def area
     return 0.0 if @vertex_pts.length < 3
@@ -935,33 +1000,41 @@ unless SketchupMCP.loaded?
   abort 'ERROR: el plugin no terminó de cargar (bootstrap no ejecutado).'
 end
 
-# Idempotencia: re-ejecutar el punto de entrada (p. ej. `load` manual desde
-# la consola Ruby) no debe duplicar el arranque ni romper el estado
-# (guard de EXTENSION_LOADER + flag @loaded).
-begin
-  saved = $VERBOSE
-  $VERBOSE = nil # silenciar warnings de constantes ya definidas
-  load File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
-  $VERBOSE = saved
-rescue StandardError => e
-  abort "ERROR: la re-carga del punto de entrada falló: #{e.class}: #{e.message}"
-end
-abort 'ERROR: el estado de carga se perdió tras re-cargar.' unless SketchupMCP.loaded?
+# Modo librería (tests de Ruby puro: ruby tests/test_measurements.rb):
+# SKETCHUP_MOCK_NO_SERVER=1 carga todo el mock + el plugin real pero sin
+# quedar a la escucha; el proceso termina cuando terminan los tests.
+if ENV['SKETCHUP_MOCK_NO_SERVER'] == '1'
+  puts "Mock de SketchUp en modo librería (sin servidor)."
+  puts "Comandos disponibles: #{SketchupMCP::Commands.names.length}"
+else
+  # Idempotencia: re-ejecutar el punto de entrada (p. ej. `load` manual desde
+  # la consola Ruby) no debe duplicar el arranque ni romper el estado
+  # (guard de EXTENSION_LOADER + flag @loaded).
+  begin
+    saved = $VERBOSE
+    $VERBOSE = nil # silenciar warnings de constantes ya definidas
+    load File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
+    $VERBOSE = saved
+  rescue StandardError => e
+    abort "ERROR: la re-carga del punto de entrada falló: #{e.class}: #{e.message}"
+  end
+  abort 'ERROR: el estado de carga se perdió tras re-cargar.' unless SketchupMCP.loaded?
 
-server = SketchupMCP.server
-unless server && server.running && server.port == $mock_port
-  abort "ERROR: el servidor del plugin no está activo en el puerto #{$mock_port}."
-end
-puts "Mock de SketchUp escuchando en 127.0.0.1:#{server.port}"
-puts "Comandos disponibles: #{SketchupMCP::Commands.names.length}"
-puts "PID: #{Process.pid}"
-STDOUT.flush
+  server = SketchupMCP.server
+  unless server && server.running && server.port == $mock_port
+    abort "ERROR: el servidor del plugin no está activo en el puerto #{$mock_port}."
+  end
+  puts "Mock de SketchUp escuchando en 127.0.0.1:#{server.port}"
+  puts "Comandos disponibles: #{SketchupMCP::Commands.names.length}"
+  puts "PID: #{Process.pid}"
+  STDOUT.flush
 
-stop = false
-Signal.trap('INT') { stop = true }
-Signal.trap('TERM') { stop = true }
-until stop
-  sleep 0.2
+  stop = false
+  Signal.trap('INT') { stop = true }
+  Signal.trap('TERM') { stop = true }
+  until stop
+    sleep 0.2
+  end
+  server.stop
+  puts 'Servidor mock detenido.'
 end
-server.stop
-puts 'Servidor mock detenido.'

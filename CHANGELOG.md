@@ -4,6 +4,111 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.7.0] — 2026-12-26
+
+Measurement Engine (ROADMAP Fase 2): convierte la geometría de SketchUp
+en mediciones exactas, trazables y reutilizables. Nueve herramientas MCP
+(101 en total) y 98 comandos con el contrato de medición de §11.2 — cada
+registro lleva identificadores (`entityID` + `persistent_id` + ruta de
+instancias), métrica, valor con unidad y valor interno en pulgadas,
+método de cálculo, estado, confianza, regla y advertencias.
+
+### Añadido
+
+- **Extracción geométrica en Ruby** (`plugin/sketchup_mcp/measurements.rb`,
+  ROADMAP §7.1): recorrido con transformaciones acumuladas a través de
+  grupos y componentes anidados (coordenadas globales, escalas
+  incluidas), instancias repetidas contadas sin confundir definición con
+  instancia, materiales frontal/trasero, entidades ocultas con filtro
+  explícito (`include_hidden`), caras con agujeros y `persistent_id`
+  cuando la API lo ofrece. Los agregados se calculan DENTRO de SketchUp:
+  no se transfiere la malla al cliente por defecto (la extracción
+  detallada `measure_geometry` queda para diagnóstico, con paginación).
+
+- **Magnitudes y unidades unificadas** (§7.3/§7.2): longitudes de
+  aristas y curvas, áreas netas (con agujeros) y brutas, perímetros,
+  volúmenes, dimensiones de caja envolvente y cotas de elevación, con
+  desgloses por material y lado de cara, capa, clasificación y
+  definición de componente (volumen de definición en coordenadas
+  locales + total global; nunca se promedian instancias escaladas).
+  Una base de longitud (`mm, cm, m, in, ft`) define la familia completa
+  (`m` → áreas en `m2`, volúmenes en `m3`); también se aceptan unidades
+  derivadas explícitas (`ft2`, `cm3`...). El cálculo SIEMPRE se hace en
+  pulgadas internas con precisión completa y solo el valor final se
+  redondea con decimales documentados por unidad — nunca se acumulan
+  valores ya redondeados.
+
+- **Volumen certificado solo para sólidos manifold** (§7, criterio de
+  aceptación): cáscara verificada por incidencia de aristas (cada
+  segmento exactamente 2 veces, una por dirección) y volumen exacto por
+  teorema de la divergencia sobre la cáscara triangulada (abanico para
+  anillos convexos, ear-clipping para cóncavos; los agujeros se restan
+  con su viento nativo). Un grupo con caras sueltas NO emite volumen —
+  ni siquiera 0.0, que podría leerse como «volumen cero»: se expresa con
+  `closed_shell=false` + advertencia `not_manifold`, y
+  `validate_measurements` lo reporta con severidad warning.
+
+- **Clasificación y metadatos de medición** (§7.4): diccionario
+  `skmcp_measure` por entidad (clase del catálogo `wall`, `floor`,
+  `roof`, `door`, `window`, `beam`, `column`, `slab`, `staircase`,
+  `room`, `furniture`, `other`; disciplina, nivel, zona, sistema
+  constructivo, `include`, estado de revisión, procedencia y fecha).
+  `classify_entity` (individual o lote), `set_entity_metadata` con
+  rechazo explícito de claves/valores no permitidos,
+  `get_entity_metadata` y `find_unclassified_entities` con sugerencias
+  por nombre/definición (`name_heuristic_v1`) que NUNCA se aplican solas
+  (criterio: la clasificación no depende solo del nombre visual): la IA
+  debe confirmar con `classify_entity`, y la procedencia
+  (`rule:name_heuristic_v1`) queda registrada en el diccionario y en la
+  auditoría. Las entidades con `include=false` se excluyen de los
+  agregados y se contabilizan (`excluded_by_flag`).
+
+- **`validate_measurements`**: cáscaras no manifold, geometría
+  duplicada (advertencia sin deduplicación silenciosa), transformaciones
+  degeneradas (determinante ~0), aristas de longitud cero, áreas
+  negativas y entidades sin clasificar — issues con severidad
+  (error/warning/info), entidad y sugerencia de arreglo.
+
+- **Nuevas herramientas MCP** (`tools_measurements.py`):
+  `measure_entity` · `measure_selection` (totales aditivos derivados,
+  nunca dimensiones de bbox) · `measure_geometry` (diagnóstico con
+  filtros tipo/capa/material/clasificación, `include_vertices` y
+  paginación por cursor) · `get_model_measurements` (hoja de agregados
+  con bbox, elevaciones, curvas y advertencias) ·
+  `validate_measurements` · `classify_entity` · `set_entity_metadata` ·
+  `get_entity_metadata` · `find_unclassified_entities`. Validación
+  temprana de unidades en Python (`core.measurement_base`) y autoridad
+  numérica única en Ruby.
+
+- **Permisos v1.7** (`security.rb`): lectura con `measurements.read`
+  (ya presente en los cuatro perfiles desde v1.6) y escritura de
+  clasificación con el NUEVO `measurements.manage` (modelador, editor y
+  admin; el observador puede medir pero no clasificar). Nuevos eventos
+  de auditoría `measurement.classified` y `measurement.metadata` además
+  del `cmd.ok` genérico. Test de denegación por perfil en
+  `test_security_v16.rb`.
+
+- **Corpus geométrico de referencia §11.5 verificado** (30 tests Ruby
+  puro contra el plugin real + 12 E2E por MCP stdio): cubo 1×1×1 m (1
+  m³/6 m²), pavimento 5×4 m (20 m²), muro 5×3×0,15 m (2,25 m³), muro
+  con abertura (neta = bruta − abertura), componente escalado ×2
+  (volumen ×8 en globales), 10+1 instancias contadas, grupo anidado con
+  transformación compuesta, no manifold sin volumen certificado, cara
+  con agujero, ocultas con filtro, materiales opuestos separados por
+  lado y duplicadas advertidas.
+
+### Cambiado
+
+- **Mock de tests** (`tests/sketchup_mock.rb`): `persistent_id`,
+  diccionarios de atributos `set/get_attribute` por entidad,
+  `Face#back_material`, caras con agujeros (`add_hole`, `loops` con el
+  contrato de la API real), `Transformation#*` con puntos y vectores
+  (columna, como la API real) y modo librería
+  `SKETCHUP_MOCK_NO_SERVER=1` para tests de Ruby puro que cargan el
+  plugin real sin servidor de escucha.
+- **Tests de versión**: las aserciones `plugin == "1.6.2"` de las suites
+  E2E/MCP se actualizan a 1.7.0 (290 tests Python).
+
 ## [1.6.2] — 2026-12-26
 
 Corrección de usabilidad de la Security Foundation, sin cambios en el

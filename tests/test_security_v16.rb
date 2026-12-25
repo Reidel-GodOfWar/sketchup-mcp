@@ -279,6 +279,32 @@ run_test 'authorize! permite/deniega con mensajes accionables' do
   assert S::Authz.authorize!('ping', nil)
 end
 
+run_test 'v1.7: medir es lectura, clasificar modifica (perfiles correctos)' do
+  store = S.store
+  admin = store.find('default')
+  obs = { 'id' => 'o', 'profile' => 'observador', 'permissions' => [] }
+  mod = { 'id' => 'm', 'profile' => 'modelador', 'permissions' => [] }
+  # Leer mediciones: todos los perfiles (measurements.read).
+  %w[measure_entity measure_selection measure_geometry
+     get_model_measurements validate_measurements get_entity_metadata
+     find_unclassified_entities].each do |cmd|
+    assert S::Authz.authorize!(cmd, obs), "observador debe poder #{cmd}"
+    assert S::Authz.authorize!(cmd, admin), "admin debe poder #{cmd}"
+  end
+  # Clasificar/metadata: measurements.manage — observador denegado,
+  # modelador y admin permitidos.
+  %w[classify_entity set_entity_metadata].each do |cmd|
+    begin
+      S::Authz.authorize!(cmd, obs)
+      raise "no denegó #{cmd} al observador"
+    rescue SketchupMCP::SecurityError => e
+      assert e.message.include?('measurements.manage'), 'permiso en el mensaje'
+    end
+    assert S::Authz.authorize!(cmd, mod), "modelador debe poder #{cmd}"
+    assert S::Authz.authorize!(cmd, admin), "admin debe poder #{cmd}"
+  end
+end
+
 run_test 'extras de permisos por cliente se suman al perfil' do
   client = { 'id' => 'e', 'profile' => 'observador',
              'permissions' => ['geometry.create'] }

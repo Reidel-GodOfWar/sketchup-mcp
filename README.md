@@ -8,7 +8,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐  TCP local o    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄─────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP/HTTPS LAN │  (dentro de         │
-│                  │                 │  90 herramientas  │  + token        │   SketchUp Pro)     │
+│                  │                 │ 101 herramientas  │  + token        │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -45,7 +45,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 90 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 101 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
@@ -53,7 +53,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 | Carpeta | Contenido |
 | --- | --- |
 | `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 87 comandos, panel de estado |
-| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 90 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
+| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 101 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
 | `tests/` | Mock de SketchUp en Ruby + 234 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.5.1; la suite v1.5.1 cubre ciclo de vida de documentos, validación de booleanas y hardening HTTP) y 50 en Ruby puro (motor booleano + panel/cancelación/TLS) |
 | `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |

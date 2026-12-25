@@ -42,6 +42,10 @@ jobs:
         run: |
           ruby tests/test_security_v16.rb
 
+      - name: "Tests v1.7 (motor de mediciones: unidades, corpus §11.5, clasificación)"
+        run: |
+          ruby tests/test_measurements.rb
+
       - name: Auditoría de dependencias (pip-audit)
         # fastmcp 4.1.8 (v1.6.1, Dependabot) cerró GHSA-7xgj-8392-5q4r
         # que pesaba sobre 3.2.0: ya no queda ninguna ignorancia de

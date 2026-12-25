@@ -71,6 +71,30 @@ La evolución se apoyará en cuatro pilares:
 
 Resumen condensado; el detalle completo vive en `CHANGELOG.md`.
 
+### v1.7.0 (2026-12-26) — Measurement Engine (Fase 2)
+
+Nueve herramientas MCP (101 en total) con el contrato de medición §11.2:
+`measure_entity` · `measure_selection` · `measure_geometry` ·
+`get_model_measurements` · `validate_measurements` · `classify_entity` ·
+`set_entity_metadata` · `get_entity_metadata` ·
+`find_unclassified_entities`. Extracción en Ruby con transformaciones
+acumuladas a coordenadas globales, unidades unificadas (mm/cm/m/in/ft +
+ám2/ft³ derivadas, cálculo en pulgadas con redondeo solo al final),
+volumen certificado SOLO con cáscara cerrada (divergencia sobre la
+malla triangulada; no manifold nunca se presenta como volumen),
+clasificación con diccionario `skmcp_measure` y sugerencias por nombre
+que jamás se autoaplican, permiso nuevo `measurements.manage`
+(modelador/editor/admin) y corpus geométrico §11.5 verificado (30 tests
+Ruby + 12 E2E MCP). v1.6.1/1.6.2 por delante: fastmcp 4.1.8 y
+autodescubrimiento de credenciales locales.
+
+### v1.6.x (2026-12-26) — Security Foundation + usabilidad
+
+Autenticación HMAC de sesión, autorización central por tabla de
+permisos, auditoría JSONL con cadena de hashes, política de archivos,
+`execute_ruby` deshabilitado por defecto, cadena de suministro (fastmcp
+4.1.8, CI sin ignorancias) y configuración cero en local.
+
 ### v1.5.1 (2026-12-26) — integridad y correcciones críticas (Fase 0)
 
 Ciclo de vida de documentos sin pérdida de trabajo: `new_model`/
@@ -180,7 +204,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 |---|---|---|---|
 | 1.5.1 | Integrity & Safety Fixes | Documentos sin pérdida de datos, booleanas seguras, límites del servidor HTTP | **Hecho** (2026-12-26) |
 | 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | **Hecho** (2026-12-26) |
-| 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | Planificada |
+| 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | **Hecho** (2026-12-26) |
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | Planificada |
 | 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | Planificada |
 | 1.10.0 | Professional Workflow | Revisión, comparación, reportes e interoperabilidad ampliada | Planificada |
@@ -303,7 +327,7 @@ Implementar autorización dentro de Ruby, antes de despachar cada comando (`Comm
 
 Permisos iniciales propuestos:
 
-- `model.read` · `entity.read` · `geometry.create` · `geometry.modify` · `geometry.delete` · `geometry.boolean` · `scene.manage` · `materials.manage` · `measurements.read` · `takeoff.calculate` · `files.read` · `files.export` · `files.overwrite` · `model.lifecycle` · `ruby.execute` · `security.manage`
+- `model.read` · `entity.read` · `geometry.create` · `geometry.modify` · `geometry.delete` · `geometry.boolean` · `scene.manage` · `materials.manage` · `measurements.read` · `measurements.manage` · `takeoff.calculate` · `files.read` · `files.export` · `files.overwrite` · `model.lifecycle` · `ruby.execute` · `security.manage`
 
 Cada comando registrará metadatos: permiso requerido, nivel de riesgo, reversibilidad, impacto externo y política de confirmación. La autorización de `batch` debe comprobar **cada** comando contenido en el lote.
 
@@ -471,14 +495,28 @@ Cada regla debe indicar: nombre y versión, tipo de entidad admitida, magnitud d
 
 Antes de registrarlos, comprobar que no exista una herramienta equivalente (el catálogo actual ya expone `get_entity_info` con área/longitud de entidades individuales) y definir su contrato exacto con pruebas del ciclo MCP completo.
 
-### Criterios de aceptación de v1.7.0
+### Criterios de aceptación de v1.7.0 — VERIFICADOS (2026-12-26)
 
-- Las mediciones básicas coinciden con modelos geométricos de referencia dentro de tolerancias documentadas (corpus §11.2).
+- Las mediciones básicas coinciden con modelos geométricos de referencia dentro de tolerancias documentados (corpus §11.2).
 - Transformaciones y anidamientos se calculan correctamente.
 - Instancias repetidas se cuentan correctamente.
 - Geometría no manifold no se presenta como volumen exacto certificado.
 - Cada resultado contiene identificadores y procedencia suficientes.
 - Las reglas de clasificación no dependen solo del nombre visual.
+
+Verificación: `tests/test_measurements.rb` (30 tests: corpus §11.5
+completo con valores analíticos — cubo 1 m³/6 m², pavimento 20 m², muro
+2,25 m³, abertura neta=bruta−hueco, escala ×2 → volumen ×8, 11
+instancias, anidamiento con transformación compuesta, no manifold,
+agujero, ocultas, materiales opuestos, duplicadas; unidades con
+familias mm/cm/m/in/ft y política de redondeo) y
+`tests/test_e2e_v17.py` (12 tests E2E: ciclo MCP stdio completo con las
+nueve herramientas, contrato §11.2 por el cable, paginación,
+clasificación con procedencia, validación y permisos). Los agregados se
+calculan en Ruby (§11.6: nada de malla por el cable). `get_entity_info`
+se conserva como inspección rápida; las herramientas de medición usan
+el contrato completo con unidades (§7.7: comprobado el solapamiento
+antes de registrar).
 
 ---
 

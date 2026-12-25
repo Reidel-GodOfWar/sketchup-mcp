@@ -216,7 +216,7 @@ La autorización se comprueba en Ruby inmediatamente antes del despacho (v1.6.0)
 
 Permisos mínimos iniciales:
 
-- `model.read` · `entity.read` · `geometry.create` · `geometry.modify` · `geometry.delete` · `geometry.boolean` · `scene.manage` · `materials.manage` · `measurements.read` · `takeoff.calculate` · `files.read` · `files.export` · `files.overwrite` · `model.lifecycle` · `ruby.execute` · `security.manage`
+- `model.read` · `entity.read` · `geometry.create` · `geometry.modify` · `geometry.delete` · `geometry.boolean` · `scene.manage` · `materials.manage` · `measurements.read` · `measurements.manage` · `takeoff.calculate` · `files.read` · `files.export` · `files.overwrite` · `model.lifecycle` · `ruby.execute` · `security.manage`
 
 Cada comando se registra con un permiso requerido. La autorización debe cubrir todos los comandos dentro de `batch`, sin excepción.
 

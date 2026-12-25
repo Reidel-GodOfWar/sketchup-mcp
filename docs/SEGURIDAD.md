@@ -103,16 +103,20 @@ falle con «no tiene credenciales» aunque el almacén estuviera ahí.
 ## 3. Autorización central
 
 Tabla única (`security.rb`, `Authz::PERMISSION_TABLE`) con el **permiso y
-el riesgo de cada uno de los 89 comandos**. `Server#dispatch` la evalúa
+el riesgo de cada uno de los 98 comandos**. `Server#dispatch` la evalúa
 antes de ejecutar y el `batch` la evalúa **paso a paso** (un observador no
 puede colar un `add_box` dentro de un lote).
 
-Permisos (`PERMISSIONS`, 16): `model.read` · `entity.read` ·
+Permisos (`PERMISSIONS`, 17): `model.read` · `entity.read` ·
 `geometry.create` · `geometry.modify` · `geometry.delete` ·
 `geometry.boolean` · `scene.manage` · `materials.manage` ·
-`measurements.read` · `takeoff.calculate` · `files.read` · `files.export`
-· `files.overwrite` · `model.lifecycle` · `ruby.execute` ·
-`security.manage`. Los dos de medición quedan reservados para v1.7/v1.8.
+`measurements.read` · `measurements.manage` · `takeoff.calculate` ·
+`files.read` · `files.export` · `files.overwrite` · `model.lifecycle` ·
+`ruby.execute` · `security.manage`. Desde v1.7 `measurements.read`
+ampara las siete herramientas de lectura de medición y el NUEVO
+`measurements.manage` la escritura de clasificación/metadata
+(modelador/editor/admin: el observador mide pero no clasifica);
+`takeoff.calculate` queda reservado para v1.8.
 
 Perfiles = conjuntos de permisos configurables: `observador`, `modelador`,
 `editor`, `admin` (ver `MIGRACION_V160.md` §3). Un comando fuera de tabla

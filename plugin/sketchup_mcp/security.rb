@@ -46,8 +46,8 @@ module SketchupMCP
     PERMISSIONS = %w[
       model.read entity.read geometry.create geometry.modify geometry.delete
       geometry.boolean scene.manage materials.manage measurements.read
-      takeoff.calculate files.read files.export files.overwrite
-      model.lifecycle ruby.execute security.manage
+      measurements.manage takeoff.calculate files.read files.export
+      files.overwrite model.lifecycle ruby.execute security.manage
     ].freeze
 
     # Perfiles predefinidos: conjuntos de permisos, no roles rígidos. Un
@@ -56,21 +56,21 @@ module SketchupMCP
     PROFILES = {
       'observador' => %w[model.read entity.read measurements.read],
       'modelador' => %w[
-        model.read entity.read measurements.read geometry.create
-        geometry.modify geometry.boolean scene.manage materials.manage
-        files.read files.export
+        model.read entity.read measurements.read measurements.manage
+        geometry.create geometry.modify geometry.boolean scene.manage
+        materials.manage files.read files.export
       ],
       'editor' => %w[
-        model.read entity.read measurements.read geometry.create
-        geometry.modify geometry.delete geometry.boolean scene.manage
-        materials.manage files.read files.export files.overwrite
-        model.lifecycle
+        model.read entity.read measurements.read measurements.manage
+        geometry.create geometry.modify geometry.delete geometry.boolean
+        scene.manage materials.manage files.read files.export
+        files.overwrite model.lifecycle
       ],
       'admin' => %w[
-        model.read entity.read measurements.read geometry.create
-        geometry.modify geometry.delete geometry.boolean scene.manage
-        materials.manage files.read files.export files.overwrite
-        model.lifecycle ruby.execute security.manage
+        model.read entity.read measurements.read measurements.manage
+        geometry.create geometry.modify geometry.delete geometry.boolean
+        scene.manage materials.manage files.read files.export
+        files.overwrite model.lifecycle ruby.execute security.manage
       ]
     }.freeze
 
@@ -540,6 +540,19 @@ module SketchupMCP
         'list_entities' => ['entity.read', :low],
         'get_entity_info' => ['entity.read', :low],
         'get_selection' => ['entity.read', :low],
+
+        # Mediciones (v1.7): lectura trazable con unidades y validación
+        'measure_entity' => ['measurements.read', :low],
+        'measure_selection' => ['measurements.read', :low],
+        'measure_geometry' => ['measurements.read', :low],
+        'get_model_measurements' => ['measurements.read', :low],
+        'validate_measurements' => ['measurements.read', :low],
+        'get_entity_metadata' => ['measurements.read', :low],
+        'find_unclassified_entities' => ['measurements.read', :low],
+
+        # Clasificación y metadatos (modifican el modelo)
+        'classify_entity' => ['measurements.manage', :medium],
+        'set_entity_metadata' => ['measurements.manage', :medium],
 
         # Creación de geometría
         'draw_edge' => ['geometry.create', :medium],
