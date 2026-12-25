@@ -1,6 +1,6 @@
 [project]
 name = "sketchup-mcp-server"
-version = "1.5.1"
+version = "1.6.0"
 description = "Servidor MCP (Model Context Protocol) que conecta clientes IA con SketchUp Pro 2024+ mediante un plugin Ruby."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -18,7 +18,14 @@ classifiers = [
     "Topic :: Multimedia :: Graphics :: 3D Modeling",
 ]
 dependencies = [
-    "fastmcp>=2.0.0",
+    # v1.6 (cadena de suministro): versión exacta auditada con pip-audit
+    # en CI. 2.14.3 tenía PYSEC-2026-2475/2476, corregidos en 3.2.0. Sobre
+    # 3.2.0 pesa GHSA-7xgj-8392-5q4r (autorización de transforms), NO
+    # aplicable a este servidor: no usa transforms ni autorización de
+    # fastmcp (la frontera de seguridad es el plugin Ruby). Migrar a 3.4.10+
+    # exige adaptar el protocolo de herramientas (structuredContent) y está
+    # planificado en el ROADMAP; Dependabot propone las actualizaciones.
+    "fastmcp==3.2.0",
 ]
 
 [project.urls]

@@ -26,6 +26,13 @@
 # v1.5: EVENTOS. dispatch y los ciclos de vida registran eventos en
 # SketchupMCP.event_log (ring buffer) que consume el panel de estado.
 #
+# v1.6: PROTOCOLO AUTENTICADO (Security Foundation). El TCP local ya no
+# acepta comandos anónimos: cada conexión debe completar un handshake
+# desafío-respuesta HMAC-SHA256 (security.rb) y cada mensaje viaja con
+# secuencia monotónica + MAC de sesión. Existe un modo legado OPT-IN,
+# temporal, registrado y desactivado por defecto, para migrar clientes
+# antiguos (menú Seguridad y clientes → Modo legado TCP).
+#
 # This software is released under the MIT License.
 
 require 'socket'
@@ -74,15 +81,22 @@ module SketchupMCP
   end
 
   class Request
-    attr_reader :socket, :sink, :id, :command, :args, :wants_progress
+    attr_reader :socket, :sink, :id, :command, :args, :wants_progress,
+                :client, :auth_bypass, :session
 
-    def initialize(socket, id, command, args, sink: nil, wants_progress: false)
+    # client: identidad (hash del store) que autoriza el comando; nil con
+    # auth_bypass=true (modo legado, solo si el usuario lo activó).
+    def initialize(socket, id, command, args, sink: nil, wants_progress: false,
+                   client: nil, auth_bypass: false, session: nil)
       @socket = socket
       @sink = sink || socket # cualquier objeto que responda a puts(línea)
       @id = id
       @command = command
       @args = args || {}
       @wants_progress = wants_progress
+      @client = client
+      @auth_bypass = auth_bypass
+      @session = session
     end
   end
 
@@ -215,7 +229,12 @@ module SketchupMCP
         clients: @mutex.synchronize { @sockets.size },
         queue: Server.queue.length,
         uptime: @started_at ? (Time.now.to_f - @started_at).round(1) : nil,
-        current_command: Server.current_request && Server.current_request.command
+        current_command: Server.current_request && Server.current_request.command,
+        # v1.6: estado de seguridad (lo muestra el panel de estado).
+        auth_mode: Security.tcp_auth_mode,
+        auth_capable: Security.auth_capable?,
+        sessions: Security::Sessions.count,
+        security_clients: Security.store ? Security.store.clients.length : 0
       }
     end
 
@@ -230,6 +249,17 @@ module SketchupMCP
         rescue StandardError
           break
         end
+        # v1.6: techo de clientes TCP simultáneos (loopback; anti abuso).
+        if @mutex.synchronize { @sockets.size } >= MAX_TCP_CLIENTS
+          SketchupMCP.event_log.push(:warn,
+            "TCP: conexión rechazada (límite de #{MAX_TCP_CLIENTS} clientes)")
+          begin
+            client.close
+          rescue StandardError
+            nil
+          end
+          next
+        end
         @mutex.synchronize { @sockets << client }
         SketchupMCP.event_log.push(:info, "Cliente TCP conectado (#{client})")
         Thread.new(client) { |sock| read_loop(sock) }
@@ -239,15 +269,22 @@ module SketchupMCP
     end
 
     def read_loop(sock)
+      # v1.6: estado por conexión para el handshake autenticado.
+      conn = { session: nil, failures: 0 }
+      # Plazo para completar el handshake (anti conexión zombi).
+      sock.timeout = HANDSHAKE_TIMEOUT if sock.respond_to?(:timeout=)
       while @running && !sock.closed?
         line = begin
-          sock.gets
+          sock.gets("\n", MAX_LINE_BYTES)
         rescue StandardError
           nil
         end
         break if line.nil? || line.strip.empty?
-        handle_line(sock, line)
+        # Línea partida por el tope de tamaño: se descarta la conexión.
+        break if line !~ /\n\z/
+        break if handle_line(sock, line, conn) == :close
       end
+      Security::Sessions.drop(conn[:session].id) if conn[:session]
       @mutex.synchronize { @sockets.delete(sock) }
       SketchupMCP.event_log.push(:info, 'Cliente TCP desconectado')
       begin
@@ -257,23 +294,222 @@ module SketchupMCP
       end
     end
 
-    def handle_line(sock, line)
+    # Procesa una línea JSON según el estado del handshake de la conexión.
+    # Devuelve :close si la conexión debe cortarse (JSON roto, bruta de
+    # autenticación, versión desconocida).
+    def handle_line(sock, line, conn)
       data = begin
         JsonMin.parse(line)
       rescue JsonMin::ParseError => e
         write_response(sock, { id: nil, ok: false, error: "JSON inválido: #{e.message}" })
-        return
+        return :close
       end
-      # v1.5: línea de control {"cancel": id} — sin respuesta propia (la
-      # produce dispatch al abortar el comando).
-      return Server.request_cancel(data['cancel']) if data.is_a?(Hash) && data.key?('cancel')
-      unless data.is_a?(Hash) && data.key?('command')
+      return :close unless data.is_a?(Hash)
+
+      # --------------------------------------------------------------
+      # Handshake v1.6 (antes de cualquier comando)
+      # --------------------------------------------------------------
+      if conn[:session].nil? && data.key?('hello')
+        return handle_hello(sock, data['hello'], conn)
+      end
+      if conn[:session] && conn[:session].state == :challenged &&
+         data.key?('auth_response')
+        return handle_auth_response(sock, data['auth_response'], conn)
+      end
+
+      session = conn[:session]
+      if session && session.authed?
+        return handle_authed_line(sock, data, session)
+      end
+
+      # --------------------------------------------------------------
+      # Modo legado (opt-in explícito del usuario, registrado): líneas
+      # v1 sin autenticar. Cualquier otro caso → se exige handshake.
+      # --------------------------------------------------------------
+      if Security.tcp_auth_mode == 'legacy_local' && data.key?('command')
+        Security::Audit.record('auth.legacy', command: data['command'].to_s)
+        return legacy_enqueue(sock, data)
+      end
+      write_auth_error(sock, 'auth_required',
+        'Este servidor exige autenticación (v1.6). Envía ' \
+        '{"hello":{"version":2,"client_id":"..."}} para empezar el ' \
+        'handshake; consulta docs/MIGRACION_V160.md. El modo legado sin ' \
+        'autenticar está desactivado y debe habilitarse localmente.')
+      # Conexiones que no saben hablar v2 se cortan: no tiene sentido
+      # seguir leyendo líneas de un cliente que no puede autenticarse.
+      :close
+    end
+
+    MAX_TCP_CLIENTS = 8
+    HANDSHAKE_TIMEOUT = 15
+    MAX_LINE_BYTES = 10 * 1024 * 1024
+
+    # Paso 1 del handshake: hello → challenge.
+    def handle_hello(sock, hello, conn)
+      unless hello.is_a?(Hash)
+        write_auth_error(sock, 'bad_hello', 'hello debe ser un objeto')
+        return :close
+      end
+      version = hello['version']
+      unless version == 2
+        Security::Audit.record('auth.rejected', reason: 'bad_version',
+                                                version: version.to_s)
+        write_auth_error(sock, 'bad_version',
+          "Versión de protocolo no soportada: #{version}. Este servidor " \
+          'habla la versión 2 (autenticada, v1.6).')
+        return :close
+      end
+      client_id = hello['client_id'].to_s
+      store = Security.store
+      if !Security.auth_capable?
+        reason = store && store.corrupt ? 'corrupt_store' : 'openssl_missing'
+        Security::Audit.record('auth.rejected', reason: reason)
+        write_auth_error(sock, reason,
+          'El almacén de credenciales está dañado o falta OpenSSL; la ' \
+          'autenticación está bloqueada (fallo cerrado). Restablece las ' \
+          'credenciales desde el menú local Seguridad y clientes.')
+        return :close
+      end
+      client = store.find(client_id)
+      if client.nil?
+        Security::Audit.record('auth.rejected', reason: 'unknown_client',
+                                                client: client_id[0, 64])
+        write_auth_error(sock, 'unknown_client',
+          "Cliente desconocido o revocado: '#{client_id}'. Crea el cliente " \
+          'desde Extensiones → SketchUp MCP → Seguridad y clientes y copia ' \
+          'su secreto a tu cliente MCP (docs/MIGRACION_V160.md).')
+        return :close
+      end
+      begin
+        session = Security::Sessions.create(client_id)
+      rescue StandardError => e
+        write_auth_error(sock, 'rate_limited', e.message)
+        return :close
+      end
+      conn[:session] = session
+      write_response(sock, session.challenge_payload)
+      nil
+    end
+
+    # Paso 2 del handshake: respuesta HMAC del cliente.
+    def handle_auth_response(sock, resp, conn)
+      session = conn[:session]
+      client = Security.store&.find(session.client_id)
+      verified = client && session.verify!(
+        client['secret'], resp['nonce'], resp['mac']
+      )
+      if verified
+        session.establish!(client['secret'], resp['nonce'])
+        conn[:failures] = 0
+        Security::Sessions.clear_failures(session.id)
+        Security::Audit.record('auth.ok', client: session.client_id,
+                                          session: session.id,
+                                          transport: 'tcp')
+        write_response(sock, {
+          auth_ok: {
+            session_id: session.id, client_id: session.client_id,
+            profile: client['profile'],
+            permissions: Security.store.permissions_of(client)
+          }
+        })
+      else
+        conn[:failures] += 1
+        Security::Sessions.auth_failed!(session.id)
+        Security::Audit.record('auth.rejected', reason: 'bad_mac',
+                                                client: session.client_id)
+        if conn[:failures] >= Security::Sessions::MAX_AUTH_FAILURES_PER_CONN
+          write_auth_error(sock, 'rate_limited',
+            'Demasiados intentos de autenticación fallidos; conexión cerrada.')
+          return :close
+        end
+        write_auth_error(sock, 'bad_mac',
+          'MAC inválida: la respuesta no coincide con el desafío. Comprueba ' \
+          'que el secreto del cliente es correcto (menú Seguridad y clientes).')
+      end
+      nil
+    end
+
+    # Mensajes ya autenticados: comandos y cancelaciones con seq+MAC.
+    def handle_authed_line(sock, data, session)
+      # v1.6: cancelación con MAC (la línea {"cancel":id} anónima ya no
+      # vale — un atacante local podría abortar operaciones ajenas).
+      if data.key?('cancel')
+        seq = data['seq']
+        mac = data['mac'].to_s
+        unless session.accept_seq!(seq) &&
+               Security.secure_compare(
+                 session.cancel_mac(seq, data['cancel']), mac)
+          Security::Audit.record('auth.rejected', reason: 'bad_seq_or_mac',
+                                                  client: session.client_id)
+          write_response(sock, { id: data['cancel'], ok: false,
+                                 session_expired: true,
+                                 error: 'Secuencia o MAC inválida; repite el ' \
+                                        'handshake.' })
+          return nil
+        end
+        session.touch
+        Server.request_cancel(data['cancel'])
+        return nil
+      end
+      unless data.key?('command')
         write_response(sock, { id: data['id'], ok: false, error: "Falta 'command'" })
-        return
+        return nil
       end
-      req = Request.new(sock, data['id'], data['command'], data['args'],
-                        wants_progress: data['progress'] == true)
+      seq = data['seq']
+      mac = data['mac'].to_s
+      # En v2 los args viajan como cadena JSON cruda (el MAC cubre los
+      # bytes exactos; así no hay ambigüedad de serialización).
+      args_json = data['args'].is_a?(String) ? data['args'] : nil
+      if args_json.nil?
+        write_response(sock, { id: data['id'], ok: false,
+          error: "Protocolo v2: 'args' debe ser una cadena JSON (ver docs/MIGRACION_V160.md)" })
+        return nil
+      end
+      unless session.accept_seq!(seq) &&
+             Security.secure_compare(
+               session.command_mac(seq, data['id'], data['command'], args_json),
+               mac)
+        Security::Audit.record('auth.rejected', reason: 'bad_seq_or_mac',
+                                                client: session.client_id)
+        write_response(sock, { id: data['id'], ok: false,
+                               session_expired: true,
+                               error: 'Secuencia o MAC inválida; repite el ' \
+                                      'handshake.' })
+        return nil
+      end
+      begin
+        args = JsonMin.parse(args_json)
+      rescue JsonMin::ParseError => e
+        write_response(sock, { id: data['id'], ok: false,
+                               error: "JSON inválido en args: #{e.message}" })
+        return nil
+      end
+      args = {} unless args.is_a?(Hash)
+      client = Security.store&.find(session.client_id)
+      if client.nil? # revocado justo después del handshake
+        Security::Audit.record('auth.rejected', reason: 'revoked_mid_session',
+                                                client: session.client_id)
+        write_auth_error(sock, 'unknown_client',
+          'El cliente fue revocado durante la sesión; desconectado.')
+        return :close
+      end
+      session.touch
+      req = Request.new(sock, data['id'], data['command'], args,
+                        wants_progress: data['progress'] == true,
+                        client: client, session: session)
       Server.queue << req
+      nil
+    end
+
+    # Línea v1 sin autenticar (SOLO con modo legado activado por el
+    # usuario). Las peticiones HTTP autenticadas por token construyen su
+    # propio Request desde http_server.rb con el cliente vinculado.
+    def legacy_enqueue(sock, data)
+      req = Request.new(sock, data['id'], data['command'], data['args'],
+                        wants_progress: data['progress'] == true,
+                        auth_bypass: true)
+      Server.queue << req
+      nil
     end
 
     # ------------------------------------------------------------------
@@ -309,6 +545,26 @@ module SketchupMCP
         close_sink(req)
         return
       end
+      # ------------------------------------------------------------
+      # v1.6: AUTORIZACIÓN CENTRAL EN RUBY (AGENTS.md §7.3). Se evalúa
+      # ANTES de despachar, con la identidad del cliente. El modo legado
+      # (opt-in local, registrado) es la única excepción.
+      # ------------------------------------------------------------
+      unless req.auth_bypass
+        begin
+          Security::Authz.authorize!(req.command, req.client)
+        rescue SecurityError => e
+          Security::Audit.record('cmd.denied',
+            client: req.client ? req.client['id'] : nil,
+            command: req.command,
+            permission: Security::Authz.permission_for(req.command)&.first)
+          write_response(req.sink, {
+            id: req.id, ok: false, denied: true, error: e.message
+          })
+          close_sink(req)
+          return
+        end
+      end
       model = Sketchup.active_model
       model.start_operation("MCP: #{req.command}", true)
       Server.current_request = req
@@ -319,6 +575,10 @@ module SketchupMCP
         model.commit_operation
         elapsed_ms = ((Time.now.to_f - t0) * 1000.0).round(1)
         SketchupMCP.event_log.push(:ok, "#{req.command} — #{elapsed_ms} ms")
+        Security::Audit.record('cmd.ok',
+          client: req.client ? req.client['id'] : nil,
+          command: req.command, duration_ms: elapsed_ms,
+          transport: req.auth_bypass ? 'legacy' : nil)
         write_response(req.sink, { id: req.id, ok: true, result: result })
       rescue CancelledError
         Server.current_request = nil
@@ -328,9 +588,26 @@ module SketchupMCP
           nil
         end
         SketchupMCP.event_log.push(:cancel, "#{req.command} — cancelado (modelo revertido)")
+        Security::Audit.record('cmd.cancelled',
+          client: req.client ? req.client['id'] : nil,
+          command: req.command)
         write_response(req.sink, {
           id: req.id, ok: false, cancelled: true,
           error: 'Operación cancelada por el cliente; el modelo vuelve a su estado anterior (un Ctrl+Z menos).'
+        })
+      rescue SecurityError => e
+        # Denegaciones desde DENTRO del comando (política de archivos,
+        # execute_ruby, pasos de un batch): revertidas y reportadas como
+        # denegadas, no como errores internos.
+        Server.current_request = nil
+        begin
+          Sketchup.active_model.abort_operation
+        rescue StandardError
+          nil
+        end
+        SketchupMCP.event_log.push(:warn, "#{req.command} — denegado: #{e.message}")
+        write_response(req.sink, {
+          id: req.id, ok: false, denied: true, error: e.message
         })
       rescue StandardError => e
         Server.current_request = nil
@@ -341,6 +618,10 @@ module SketchupMCP
         end
         backtrace = (e.backtrace || []).first(6)
         SketchupMCP.event_log.push(:error, "#{req.command} — #{e.class}: #{e.message}")
+        Security::Audit.record('cmd.error',
+          client: req.client ? req.client['id'] : nil,
+          command: req.command,
+          error: "#{e.class}: #{e.message}"[0, 200])
         write_response(req.sink, {
           id: req.id, ok: false,
           error: "#{e.class}: #{e.message}",
@@ -361,6 +642,11 @@ module SketchupMCP
       sock.puts(JsonMin.generate(payload))
     rescue StandardError
       nil
+    end
+
+    # Respuesta de error de autenticación del handshake (v1.6).
+    def write_auth_error(sock, code, message)
+      write_response(sock, { auth_error: { code: code.to_s, error: message } })
     end
   end
 end

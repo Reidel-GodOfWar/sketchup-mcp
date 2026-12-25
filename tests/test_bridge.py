@@ -1,13 +1,18 @@
 """test_bridge.py — Tests unitarios del bridge TCP y la conversión de unidades.
 
 Usan un servidor TCP falso (en el mismo proceso) que responde según el
-protocolo JSON-lines, sin necesidad de Ruby ni SketchUp.
+protocolo JSON-lines autenticado v2 (handshake HMAC-SHA256 + MAC por
+mensaje, igual que el plugin real desde v1.6), sin necesidad de Ruby ni
+SketchUp.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import socket
 import sys
 import threading
@@ -24,17 +29,31 @@ from sketchup_mcp_server.core import (  # noqa: E402
     unit_factor,
 )
 
+# Credenciales fijas del servidor falso (el handshake real las valida).
+FAKE_CLIENT_ID = "cliente-test"
+FAKE_SECRET_HEX = secrets.token_hex(32)
+SESSION_LABEL = b"skmcp-session-v2"
+
 
 class FakePluginServer(threading.Thread):
-    """Servidor JSON-lines falso: aplica reglas simples por comando."""
+    """Servidor JSON-lines falso con handshake v2 del protocolo.
+
+    Aplica el mismo desafío-respuesta HMAC-SHA256 que el plugin (v1.6):
+    hello → auth_challenge, auth_response verificada → auth_ok; después
+    atiende comandos con args como cadena JSON cruda (la MAC de cada
+    mensaje no se verifica aquí: estos tests cubren la lógica del
+    bridge, el cripto se cubre en los tests E2E contra el plugin real).
+    """
 
     def __init__(self, port: int):
         super().__init__(daemon=True)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(("127.0.0.1", 0))  # puerto libre elegido por el SO
+        self.sock.bind(("127.0.0.1", port or 0))  # 0 = puerto libre del SO
         self.port = self.sock.getsockname()[1]
         self.running = True
+        self._clients = set()
+        self._clients_lock = threading.Lock()
 
     def run(self):
         self.sock.listen(4)
@@ -43,11 +62,15 @@ class FakePluginServer(threading.Thread):
                 client, _ = self.sock.accept()
             except OSError:
                 break
+            with self._clients_lock:
+                self._clients.add(client)
             threading.Thread(target=self.serve, args=(client,), daemon=True).start()
 
     def serve(self, client: socket.socket):
         with client:
             reader = client.makefile()
+            authed = False
+            server_nonce = None
             for line in reader:
                 line = line.strip()
                 if not line:
@@ -58,12 +81,48 @@ class FakePluginServer(threading.Thread):
                     resp = {"id": None, "ok": False, "error": "JSON inválido"}
                     client.sendall((json.dumps(resp) + "\n").encode())
                     continue
+                if not authed and "hello" in req:
+                    server_nonce = secrets.token_hex(16)
+                    client.sendall((json.dumps({"auth_challenge": {
+                        "session_id": "fake-session", "nonce": server_nonce,
+                        "version": 2, "expires_in": 60}}) + "\n").encode())
+                    continue
+                if not authed and "auth_response" in req:
+                    secret_bytes = bytes.fromhex(FAKE_SECRET_HEX)
+                    expected = hmac.new(
+                        secret_bytes, (server_nonce + req["auth_response"]["nonce"]).encode(),
+                        hashlib.sha256,
+                    ).hexdigest()
+                    if req["auth_response"].get("mac") == expected:
+                        authed = True
+                        client.sendall((json.dumps({"auth_ok": {
+                            "session_id": "fake-session",
+                            "client_id": FAKE_CLIENT_ID,
+                            "profile": "admin", "permissions": []}}) + "\n").encode())
+                    else:
+                        client.sendall((json.dumps({"auth_error": {
+                            "code": "bad_mac", "error": "MAC inválida"}}) + "\n").encode())
+                    continue
+                if not authed:
+                    client.sendall((json.dumps({"auth_error": {
+                        "code": "auth_required", "error": "autentícate"}}) + "\n").encode())
+                    return
                 resp = self.handle(req)
                 client.sendall((json.dumps(resp) + "\n").encode())
+            # Al salir del with, el socket del cliente queda cerrado.
+        with self._clients_lock:
+            self._clients.discard(client)
 
     def handle(self, req: dict) -> dict:
         cmd = req.get("command")
-        args = req.get("args") or {}
+        args = req.get("args")
+        # v1.6: los args viajan como cadena JSON cruda.
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                args = {}
+        args = args or {}
         if cmd == "ping":
             return {"id": req["id"], "ok": True, "result": {"pong": True}}
         if cmd == "echo":
@@ -77,6 +136,20 @@ class FakePluginServer(threading.Thread):
 
     def stop(self):
         self.running = False
+        # Cerrar también las conexiones establecidas: así el bridge nota
+        # la caída del servidor y reconecta de verdad (v1.6).
+        with self._clients_lock:
+            clients = list(self._clients)
+            self._clients.clear()
+        for c in clients:
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                c.close()
+            except OSError:
+                pass
         self.sock.close()
 
 
@@ -88,7 +161,9 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
         cls.fake = FakePluginServer(0)
         cls.fake.start()
         cls.port = cls.fake.port
-        cls.bridge = SketchupBridge(port=cls.port, timeout=5.0)
+        cls.bridge = SketchupBridge(port=cls.port, timeout=5.0,
+                                    client_id=FAKE_CLIENT_ID,
+                                    secret=FAKE_SECRET_HEX)
 
     @classmethod
     def tearDownClass(cls):
@@ -126,11 +201,36 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
         closed.bind(("127.0.0.1", 0))
         dead_port = closed.getsockname()[1]
         closed.close()
-        bridge = SketchupBridge(port=dead_port, timeout=2.0)
+        bridge = SketchupBridge(port=dead_port, timeout=2.0,
+                                client_id=FAKE_CLIENT_ID, secret=FAKE_SECRET_HEX)
         with self.assertRaises(BridgeError) as ctx:
             bridge.call("ping")
         self.assertIn("No se pudo conectar", str(ctx.exception))
         self.assertIn("SketchUp", str(ctx.exception))
+
+    def test_missing_credentials_explains_migration(self):
+        """v1.6: contra un servidor vivo, sin credenciales el bridge
+        explica la migración en vez de fallar con un error críptico."""
+        bridge = SketchupBridge(port=self.port, timeout=5.0,
+                                client_id="", secret="")
+        try:
+            with self.assertRaises(BridgeError) as ctx:
+                bridge.call("ping")
+            self.assertIn("credenciales", str(ctx.exception))
+            self.assertIn("SKETCHUP_MCP_SECRET", str(ctx.exception))
+        finally:
+            bridge.close()
+
+    def test_wrong_secret_rejected_with_clear_message(self):
+        bridge = SketchupBridge(port=self.port, timeout=5.0,
+                                client_id=FAKE_CLIENT_ID,
+                                secret="b" * 64)
+        try:
+            with self.assertRaises(BridgeError) as ctx:
+                bridge.call("ping")
+            self.assertIn("bad_mac", str(ctx.exception))
+        finally:
+            bridge.close()
 
     def test_reconnect_after_server_restart(self):
         # El bridge debe reconectarse solo tras perder la conexión.

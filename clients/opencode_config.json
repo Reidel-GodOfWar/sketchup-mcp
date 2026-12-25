@@ -3,10 +3,16 @@
     "servers": {
       "sketchup": {
         "type": "local",
-        "command": ["python", "-m", "sketchup_mcp_server"],
+        "command": [
+          "python",
+          "-m",
+          "sketchup_mcp_server"
+        ],
         "enabled": true,
         "environment": {
-          "SKETCHUP_MCP_PORT": "9871"
+          "SKETCHUP_MCP_PORT": "9871",
+          "SKETCHUP_MCP_CLIENT_ID": "default",
+          "SKETCHUP_MCP_SECRET": "PEGA-AQUI-EL-SECRETO-QUE-TE-MUESTRA-SKETCHUP"
         }
       }
     }

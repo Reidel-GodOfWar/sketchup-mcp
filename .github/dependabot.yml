@@ -1,0 +1,31 @@
+# Dependabot — actualizaciones automáticas de dependencias (v1.6.0).
+#
+# El servidor Python tiene las dependencias fijadas exactamente (ver
+# server/pyproject.toml); Dependabot propone los bumps como PR y la suite
+# completa los valida antes de fusionar. fastmcp 3.2.0 arrastra
+# GHSA-7xgj-8392-5q4r (autorización de transforms, no aplicable a este
+# servidor: no usamos transforms ni la autorización de fastmcp — la
+# frontera de seguridad es el plugin Ruby); al pasar a 3.4.10+ hay que
+# adaptar el protocolo de herramientas (structuredContent) — tarea
+# planificada en ROADMAP §Cadena de suministro.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/server"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps(python)"
+    labels:
+      - "dependencias"
+      - "seguridad"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci(actions)"
+    labels:
+      - "ci"

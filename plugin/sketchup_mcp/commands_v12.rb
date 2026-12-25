@@ -370,6 +370,10 @@ module SketchupMCP
         safe = defn.name.gsub(%r{[^0-9A-Za-z_\-.]}, '_')
         path = File.join(dir, "#{safe}.skp")
       end
+      # v1.6: política de rutas + sobrescritura explícita (AGENTS.md §7.7).
+      Security::FilePolicy.check_write!(path,
+                                        overwrite: args['overwrite'] == true,
+                                        client: current_client)
       ok = false
       begin
         ok = defn.save_as(path)
@@ -382,6 +386,8 @@ module SketchupMCP
     register('load_component') do |args|
       require_args(args, 'path')
       raise ArgumentError, "El archivo no existe: #{args['path']}" unless File.exist?(args['path'])
+      # v1.6: política de rutas de lectura (raíces, traversal, symlinks).
+      Security::FilePolicy.check_read!(args['path'])
       model = Sketchup.active_model
       defn = nil
       begin

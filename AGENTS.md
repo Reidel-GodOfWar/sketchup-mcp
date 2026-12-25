@@ -184,6 +184,14 @@ No devolver `success: true` si el resultado real no ha sido verificado.
 
 La seguridad se implementa en la extensión Ruby y en el protocolo. Ocultar una herramienta en Python no basta.
 
+> **Estado (v1.6.0, Security Foundation): implementado.** Protocolo TCP
+> autenticado (HMAC-SHA256, sesión firmada por mensaje), credenciales por
+> cliente con revocación, autorización central antes de despachar (también
+> por paso de batch), `execute_ruby` con doble puerta, auditoría persistente
+> encadenada, políticas de archivos y cadena de suministro. Implementación:
+> `plugin/sketchup_mcp/security.rb`; modelo: `docs/SEGURIDAD.md`; migración:
+> `docs/MIGRACION_V160.md`.
+
 ### 7.1. Autenticación
 
 - Todos los transportes que aceptan comandos deben exigir autenticación por defecto, incluido loopback (objetivo v1.6.0; hoy el TCP local no la tiene y el HTTP exige token).

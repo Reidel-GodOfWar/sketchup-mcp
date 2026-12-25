@@ -24,10 +24,12 @@ Se ejecuta en un subproceso Ruby aparte para garantizar estado fresco
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -120,6 +122,9 @@ begin
   report[:commands] = SketchupMCP::Commands.names.length
   report[:ext_version] = SketchupMCP::EXTENSION_LOADER.version
   report[:ext_registered] = !Sketchup::REGISTERED.empty?
+  # v1.6: el bootstrap de seguridad crea el cliente 'default' la primera vez.
+  report[:security_clients] = SketchupMCP::Security.store.clients.length
+  report[:security_corrupt] = SketchupMCP::Security.store.corrupt
 
   # Re-evaluar el punto de entrada (idempotencia, p. ej. load manual).
   server_before = SketchupMCP.server
@@ -150,12 +155,21 @@ class TestPluginLoadChain(unittest.TestCase):
             cls.port = s.getsockname()[1]
 
     def _run_runner(self, port):
-        proc = subprocess.run(
-            [RUBY, self.runner_path, TESTS_DIR, str(port)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        # v1.6: directorio de seguridad aislado para esta carga (el plugin
+        # crea allí su cliente 'default'; nunca ensucia el HOME real).
+        sec_dir = tempfile.mkdtemp(prefix="skmcp-plugin-load-")
+        env = dict(os.environ)
+        env["SKETCHUP_MCP_SECURITY_DIR"] = sec_dir
+        try:
+            proc = subprocess.run(
+                [RUBY, self.runner_path, TESTS_DIR, str(port)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env,
+            )
+        finally:
+            shutil.rmtree(sec_dir, ignore_errors=True)
         return proc
 
     def test_fresh_load_no_nomethoderror(self):
@@ -177,7 +191,12 @@ class TestPluginLoadChain(unittest.TestCase):
         self.assertTrue(report.get("loaded"), "loaded? devolvió false")
         self.assertTrue(report.get("ext_registered"),
                         "register_extension no fue llamado")
-        self.assertEqual(report.get("ext_version"), "1.5.1")
+        # v1.6: seguridad bootstrapeada con el cliente 'default' y sin corrupción.
+        self.assertGreaterEqual(report.get("security_clients"), 1,
+                                "el arranque no creó el cliente default")
+        self.assertFalse(report.get("security_corrupt"),
+                         "el almacén recién creado no puede estar corrupto")
+        self.assertEqual(report.get("ext_version"), "1.6.0")
 
     def test_bootstrap_starts_server_on_configured_port(self):
         """El servidor arranca solo en el puerto guardado (autostart)."""

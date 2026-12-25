@@ -28,9 +28,14 @@ sys.path.insert(0, SERVER_DIR)
 from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 
 
+import sec_helper
+
+
 def start_mock(port: int) -> subprocess.Popen:
+    sec_dir = sec_helper.prepare_security_env('v12')
     proc = subprocess.Popen(
-        [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port)],
+        [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port),
+         "--ruby-exec"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -38,6 +43,7 @@ def start_mock(port: int) -> subprocess.Popen:
     for _ in range(50):
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                sec_helper.default_credentials(sec_dir)
                 return proc
         except OSError:
             if proc.poll() is not None:

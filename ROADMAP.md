@@ -179,7 +179,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 | Versión | Nombre | Objetivo principal | Estado |
 |---|---|---|---|
 | 1.5.1 | Integrity & Safety Fixes | Documentos sin pérdida de datos, booleanas seguras, límites del servidor HTTP | **Hecho** (2026-12-26) |
-| 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | Planificada |
+| 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | **Hecho** (2026-12-26) |
 | 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | Planificada |
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | Planificada |
 | 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | Planificada |
@@ -371,6 +371,43 @@ Extender el `event_log` actual (memoria, 200 eventos) hacia un registro estructu
 - Existe guía de migración de clientes desde el protocolo sin autenticar.
 
 ---
+
+
+
+**Verificación (2026-12-26, v1.6.0 publicada):** TODOS los criterios
+superados y comprobados por la suite (263 tests Python + 78 Ruby):
+
+- Ningún transporte acepta comandos anónimos por defecto — TCP v2 con
+  handshake HMAC-SHA256; HTTP exige token + cliente vinculado (403 con
+  explicación si falta); modo legado OPT-IN, registrado (`auth.legacy`)
+  y desactivado por defecto (test: `test_v1_line_without_auth_is_rejected`,
+  `test_legacy_*`).
+- Cada cliente tiene identidad y permisos verificables — `clients.json`
+  0600 con revocación en caliente; permisos evaluados en Ruby
+  (`test_observador_can_read_but_not_create`, `test_admin_reads_audit...`).
+- Los comandos son autorizados también dentro de lotes —
+  `test_batch_authorizes_every_step`.
+- `execute_ruby` deshabilitado por defecto y con activación local
+  explícita — doble puerta + auditoría del hash
+  (`test_execute_ruby_denied_by_default`, `TestRubyGateE2E`).
+- La corrupción de configuración de seguridad no abre permisos — store
+  corrupto → nadie autentica; preferencias estrictas (`tcp_auth_mode`,
+  `ruby_execute_enabled?`; `test_security_v16.rb`).
+- El acceso LAN advierte correctamente y requiere controles explícitos —
+  token + TLS recomendado con advertencia + Host validado (v1.5.1) +
+  identidad vinculada con perfil editor por defecto.
+- Las operaciones de archivos aplican políticas de rutas y confirmación —
+  raíces, traversal/symlinks, `overwrite:true` + `files.overwrite`
+  (`TestFilePolicyE2E`).
+- Los eventos principales quedan auditados sin filtrar secretos — cadena
+  verificada en cada lectura; test que busca los secretos y NO los
+  encuentra (`test_admin_reads_audit_with_valid_chain`).
+- Existe guía de migración — `docs/MIGRACION_V160.md` (secciones 1-8 con
+  síntoma/causa/arreglo).
+
+Pendiente para la siguiente iteración de esta fase (documentado en
+`docs/SEGURIDAD.md` §7): migrar fastmcp a 3.4.10+ (structuredContent)
+para cerrar GHSA-7xgj-8392-5q4r (no aplicable mientras tanto).
 
 ## 7. Fase 2 — v1.7.0: Measurement Engine
 

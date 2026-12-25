@@ -343,3 +343,49 @@ Contratos con cambios ADITIVOS (campos nuevos, sin renombrar nada):
   `Transfer-Encoding` y validación de `Host` (403 si es un host ajeno;
   configurable con la preferencia `http_validate_host=false`).
   `get_server_status` expone los límites en `http.limits`.
+
+## v1.6.0 — Security Foundation
+
+**El protocolo TCP exige autenticación** (handshake desafío-respuesta
+HMAC-SHA256 + MAC por mensaje con secuencia monotónica): el bridge
+Python la negocia solo con `SKETCHUP_MCP_CLIENT_ID` y
+`SKETCHUP_MCP_SECRET`. El resto de contratos NO cambia; los cambios son
+aditivos:
+
+- TODAS las respuestas de error por autorización son
+  `{ok: false, denied: true, error: "Permiso 'X' requerido para ..."}`:
+  el mensaje incluye el permiso, el comando, el cliente y su perfil.
+- `batch`: cada paso se autoriza individualmente; una denegación dentro
+  del lote aborta TODO el batch (atómico) con
+  `batch[i] (comando): <motivo>` en el error.
+- `save_model_as`, `export_model`, `save_component`: aceptan
+  `"overwrite": true` para autorizar la sobrescritura explícita de un
+  archivo EXISTENTE (además del permiso `files.overwrite` del cliente);
+  sin él, el error explica cómo repetir la llamada. Las rutas deben
+  estar dentro de las raíces permitidas
+  (preferencias `file_roots_read` / `file_roots_export`).
+- `execute_ruby`: deshabilitado por defecto; requiere además la
+  activación local del usuario (menú Seguridad y clientes). El error
+  explica el paso a paso.
+- `get_server_status`: nuevos campos `tcp.auth_mode`, `tcp.sessions`,
+  `tcp.security_clients`, `http_client_id`, `ruby_execute_enabled`,
+  `audit_ok` y `audit_path`.
+- `cancel_operation` y `POST /cancel` funcionan igual (la cancelación
+  viaja firmada por dentro).
+
+### Herramientas nuevas (permiso `security.manage` — perfil admin)
+
+- **`get_audit_log(limit, event?, since?)`** — eventos del registro de
+  auditoría con la cadena de hashes verificada en cada lectura
+  (`chain_valid`, `first_bad_index`). Filtros por tipo de evento
+  (`auth.ok`, `auth.rejected`, `auth.legacy`, `cmd.ok`, `cmd.denied`,
+  `cmd.cancelled`, `sec.config`, `client.created/revoked/regenerated`,
+  `ruby.executed`, `ruby.denied`, `file.denied`, `sec.error`) y por
+  marca de tiempo ISO-8601.
+- **`export_audit_log(path, overwrite?)`** — vuelca el registro completo
+  (cronológico, con `chain_valid`) a un JSON dentro de las raíces de
+  exportación; respeta la política de sobrescritura.
+
+> La denegación de `execute_ruby`, los 403 del HTTP sin cliente vinculado
+> y el paso a paso de migración están en `docs/MIGRACION_V160.md`; el
+> modelo completo en `docs/SEGURIDAD.md`.

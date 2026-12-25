@@ -22,7 +22,7 @@ informativo, pero firmando consigues que:
 
 - El `.rbz` de la última versión: descárgalo de
   [Releases](https://github.com/Reidel-GodOfWar/sketchup-mcp/releases)
-  (p. ej. `sketchup_mcp_plugin-1.5.0.rbz`) o genera uno fresco con
+  (p. ej. `sketchup_mcp_plugin-1.6.0.rbz`) o genera uno fresco con
   `bash scripts/build_rbz.sh dist`.
 - Una cuenta en Trimble (la misma que usas para SketchUp) y acceso a tu
   correo (llegan correos de verificación).
@@ -47,7 +47,7 @@ Si lo único que quieres es eliminar el aviso de «sin firma»:
 
 1. Entra (con la cuenta ya aprobada) en
    <https://extensions.sketchup.com/extension/sign>.
-2. Sube `sketchup_mcp_plugin-1.5.0.rbz`.
+2. Sube el `.rbz` de la Release (p. ej. `sketchup_mcp_plugin-1.6.0.rbz`).
 3. Deja **sin marcar** la opción de cifrado (`.rbe`): nuestro `.rb` raíz
    nunca se cifra y el código usa `require` estándar; cifrar exigiría
    migrar a `Sketchup.require` sin beneficio para un proyecto MIT abierto.
@@ -118,3 +118,13 @@ Publicar además la hace instalable/searchable desde dentro de SketchUp:
   el nuestro sigue siendo MIT y el código sigue público en GitHub.
 - **¿Y el aviso de «extensión sin firma» mientras tanto?** Es seguro
   aceptarlo: el código es abierto y auditable en el repositorio.
+
+## Nota sobre `execute_ruby` (v1.6)
+
+El plugin incluye `execute_ruby` (herramienta que usa `eval`) para flujos
+avanzados. Desde la v1.6 está **deshabilitado por defecto** y tras dos
+puertas (permiso del cliente `ruby.execute` + activación local del usuario
+con advertencia de que no existe sandbox real). Antes de publicar un RBZ
+en el Extension Warehouse conviene revisar la política vigente de Trimble
+sobre extensiones con `eval`; la herramienta puede eliminarse del paquete
+de producción sin afectar al resto (el resto del plugin no usa `eval`).

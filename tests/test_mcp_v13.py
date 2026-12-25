@@ -15,6 +15,9 @@ import sys
 import time
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sec_helper  # noqa: E402
+
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(TESTS_DIR)
 SERVER_DIR = os.path.join(PROJECT_DIR, "server")
@@ -41,12 +44,16 @@ class TestMCPV13(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        sec_dir = sec_helper.prepare_security_env('mcpv13')
         cls.proc_mock = subprocess.Popen(
             [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(MOCK_PORT)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.STDOUT,
         )
         wait_port(MOCK_PORT)
+        # v1.6: credenciales del cliente 'default' de ESTE mock (el servidor
+        # MCP subproceso las hereda del entorno y el bridge autentica).
+        sec_helper.default_credentials(sec_dir)
 
         env = dict(os.environ)
         env["SKETCHUP_MCP_PORT"] = str(MOCK_PORT)

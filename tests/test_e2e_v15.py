@@ -38,13 +38,18 @@ from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 TOKEN = "token-v15-de-prueba"
 
 
+import sec_helper
+
+
 def start_mock(port: int, http_port: int | None = None, token: str | None = None,
                cert: str | None = None, key: str | None = None) -> subprocess.Popen:
+    sec_dir = sec_helper.prepare_security_env('v15')
     argv = [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port)]
     if http_port and token:
         argv += [str(http_port), token]
         if cert and key:
             argv += [cert, key]
+    argv += ['--http-client', 'default']
     proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
@@ -69,6 +74,7 @@ def start_mock(port: int, http_port: int | None = None, token: str | None = None
         except OSError:
             pass
         if ready:
+            sec_helper.default_credentials(sec_dir)
             return proc
         if proc.poll() is not None:
             out = proc.stdout.read() if proc.stdout else ""
@@ -124,29 +130,37 @@ class TestCancelTCP(unittest.TestCase):
     def tearDownClass(cls):
         stop_mock(cls.proc)
 
-    def _open(self) -> socket.socket:
-        return socket.create_connection(("127.0.0.1", 9901), timeout=10)
+    def _open(self):
+        """Socket crudo con handshake v2; devuelve (sock, clave de sesión)."""
+        sock = socket.create_connection(("127.0.0.1", 9901), timeout=10)
+        key = sec_helper.handshake(
+            sock, os.environ["SKETCHUP_MCP_CLIENT_ID"],
+            os.environ["SKETCHUP_MCP_SECRET"])
+        return sock, key
 
     def test_cancel_batch_midflight_reverts_model(self):
-        sock = self._open()
+        sock, key = self._open()
+        seq = 0
+
+        def next_seq():
+            nonlocal seq
+            seq += 1
+            return seq
         try:
-            request = {
-                "id": 41,
-                "command": "batch",
-                "args": {"commands": batch_steps(30000)},
-                "progress": True,
-            }
-            sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+            request = sec_helper.command_line(
+                key, next_seq(), 41, "batch",
+                {"commands": batch_steps(30000)}, progress=True)
+            sock.sendall(request)
             # Esperar la primera notificación de progreso y cancelar: así el
             # batch está garantizado en vuelo (3000 pasos ≫ quantum del
             # planificador de Ruby, el hilo lector siempre se programa a
-            # mitad de ejecución).
+            # mitad de ejecución). v1.6: la cancelación va FIRMADA.
             response = None
             deadline = time.time() + 60
             while time.time() < deadline:
                 data = read_json_line(sock)
                 if "progress" in data and "id" not in data:
-                    sock.sendall(b'{"cancel": 41}\n')
+                    sock.sendall(sec_helper.cancel_line(key, next_seq(), 41))
                     continue
                 response = data
                 break
@@ -164,12 +178,12 @@ class TestCancelTCP(unittest.TestCase):
                          "El batch cancelado dejó geometría sin revertir")
 
     def test_cancel_before_dispatch(self):
-        sock = self._open()
+        sock, key = self._open()
         try:
-            # La línea de cancelación llega ANTES de encolar el comando: el
+            # La cancelación firmada llega ANTES de encolar el comando: el
             # lector la procesa primero y dispatch lo detecta al sacarlo.
-            sock.sendall(b'{"cancel": 77}\n')
-            sock.sendall(b'{"id": 77, "command": "ping", "args": {}}\n')
+            sock.sendall(sec_helper.cancel_line(key, 1, 77))
+            sock.sendall(sec_helper.command_line(key, 2, 77, "ping", {}))
             response = read_json_line(sock)
             while "id" not in response or response.get("id") != 77:
                 response = read_json_line(sock)

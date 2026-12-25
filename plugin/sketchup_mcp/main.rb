@@ -9,12 +9,16 @@
 require File.join(File.dirname(__FILE__), 'json_min')
 require File.join(File.dirname(__FILE__), 'server')
 require File.join(File.dirname(__FILE__), 'http_server')
+require File.join(File.dirname(__FILE__), 'security')
 require File.join(File.dirname(__FILE__), 'commands')
 require File.join(File.dirname(__FILE__), 'status_panel')
 
 module SketchupMCP
   # Se ejecuta al cargar el plugin en cada arranque de SketchUp.
   def self.bootstrap
+    # v1.6: primero la seguridad (credenciales + auditoría), antes de
+    # arrancar cualquier servidor que despache comandos.
+    Security.bootstrap!
     @server = Server.new(load_setting('port', DEFAULT_PORT))
     build_menu
     start_if_configured
@@ -57,10 +61,41 @@ module SketchupMCP
     http.add_item('Desactivar HTTPS') { disable_https }
 
     menu.add_separator
+    # v1.6: gestión de seguridad (credenciales, perfiles, auditoría).
+    sec = menu.add_submenu('Seguridad y clientes')
+    sec.add_item('Ver credenciales de un cliente...') { security_show_secret }
+    sec.add_item('Crear cliente...') { security_create_client }
+    sec.add_item('Cambiar perfil de un cliente...') { security_change_profile }
+    sec.add_separator
+    sec.add_item('Revocar cliente...') { security_revoke_client }
+    sec.add_item('Regenerar secreto de un cliente...') { security_regenerate_client }
+    sec.add_separator
+    sec.add_item('Vincular cliente HTTP (LAN)...') { security_link_http_client }
+    sec.add_item('Exportar registro de auditoría...') { security_export_audit }
+    sec.add_separator
+    sec.add_item(TCP_LEGACY_ITEM_LABEL.call) { security_toggle_legacy_tcp }
+    sec.add_item(RUBY_GATE_ITEM_LABEL.call) { security_toggle_ruby_execute }
+    sec.add_separator
+    sec.add_item('Restablecer credenciales (peligroso)...') { security_reset_store }
+
+    menu.add_separator
     menu.add_item('Probar conexión (ping)') { test_ping }
     menu.add_separator
     menu.add_item('Acerca de SketchUp MCP') { show_about }
   end
+
+  # Etiquetas dinámicas de los interruptores de seguridad (muestran el
+  # estado actual para que el modo legado y execute_ruby sean VISIBLES).
+  TCP_LEGACY_ITEM_LABEL = lambda {
+    enabled = Security.tcp_auth_mode == 'legacy_local'
+    enabled ? 'Modo legado TCP: ACTIVADO (sin autenticar) — desactivar' :
+              'Modo legado TCP: DESACTIVADO — activar (no recomendado)'
+  }
+  RUBY_GATE_ITEM_LABEL = lambda {
+    enabled = Security.ruby_execute_enabled?
+    enabled ? 'execute_ruby: PERMITIDO — desactivar' :
+              'execute_ruby: BLOQUEADO — activar (modo desarrollador)'
+  }
 
   def self.start_server
     if @server.running
@@ -119,17 +154,23 @@ module SketchupMCP
       return if token.nil? # cancelado
       save_setting('http_token', token)
     end
+    # v1.6: el HTTP necesita además un cliente vinculado que determine
+    # permisos. Al activarlo DESDE EL MENÚ (acción local explícita) se
+    # crea y vincula un cliente 'lan' con perfil editor si no existe.
+    link_http_client_if_needed(interactive)
     @http_server = build_http_server
     if @http_server.start
       save_setting('http_enabled', true)
       if interactive
         scheme = @http_server.scheme
+        linked = Security.http_client
         UI.messagebox(
           "Servidor #{scheme.upcase} activo en #{@http_server.bind}:#{@http_server.port}\n\n" \
           "Desde otra máquina de la LAN:\n" \
           "  GET  #{scheme}://#{lan_ip}:#{@http_server.port}/health\n" \
           "  POST #{scheme}://#{lan_ip}:#{@http_server.port}/command\n" \
           "  Cabecera: Authorization: Bearer <token>\n\n" \
+          "Cliente vinculado: #{linked ? linked['id'] + ' (perfil ' + linked['profile'] + ')' : 'NINGUNO — los comandos se denegarán'}\n" \
           'Consulta el token en «Ver dirección y token...».',
           MB_OK
         )
@@ -137,6 +178,22 @@ module SketchupMCP
     elsif interactive
       UI.messagebox('No se pudo activar el servidor HTTP (¿puerto en uso?).', MB_OK)
     end
+  end
+
+  # Crea (si falta) y vincula el cliente de identidad del HTTP con perfil
+  # 'editor' — menos privilegios que 'admin': la LAN es una superficie
+  # mayor que el loopback local.
+  def self.link_http_client_if_needed(interactive = true)
+    return if Security.store.nil? || Security.store.corrupt
+    current = Security.http_client
+    return current unless current.nil?
+    if Security.store.find('lan').nil? && Security.store.all_clients.none? { |c| c['id'] == 'lan' }
+      Security.store.create!('lan', 'Cliente HTTP de la LAN', 'editor')
+    end
+    save_setting('http_client_id', 'lan')
+    Security::Audit.record('sec.config', change: 'http_client_linked',
+                                        client: 'lan')
+    Security.http_client
   end
 
   def self.stop_http_server(interactive = true)
@@ -369,6 +426,259 @@ module SketchupMCP
   end
 
   # ------------------------------------------------------------------
+  # v1.6: Seguridad y clientes (UI local; AGENTS.md §7)
+  # ------------------------------------------------------------------
+
+  def self.security_guard!
+    if Security.store.nil?
+      UI.messagebox('La seguridad no está inicializada (¿plugin a medio cargar?).', MB_OK)
+      return false
+    end
+    if Security.store.corrupt
+      UI.messagebox(
+        "El almacén de credenciales está DAÑADO:\n\n#{Security.store.error}\n\n" \
+        'La autenticación está bloqueada (fallo cerrado) hasta que lo ' \
+        'restablezcas. Usa «Restablecer credenciales (peligroso)...» para ' \
+        'empezar de cero (revocará TODOS los clientes).',
+        MB_OK
+      )
+      return false
+    end
+    true
+  end
+
+  # Muestra el secreto de un cliente SOLO bajo petición local explícita.
+  def self.security_show_secret
+    return unless security_guard!
+    ids = Security.store.clients.map { |c| c['id'] }.join(', ')
+    res = UI.inputbox(
+      ["Id del cliente (existentes: #{ids.empty? ? 'ninguno' : ids})"],
+      ['default'], 'Ver credenciales de un cliente'
+    )
+    return if res.nil?
+    client = Security.store.find(res[0].to_s)
+    if client.nil?
+      UI.messagebox("Cliente desconocido o revocado: #{res[0]}", MB_OK)
+      return
+    end
+    UI.messagebox(
+      "Cliente: #{client['id']} (#{client['name']})\n" \
+      "Perfil: #{client['profile']}\n\n" \
+      "SECRETO (guárdalo con cuidado; no lo compartas):\n\n#{client['secret']}\n\n" \
+      "Configura tu cliente MCP con:\n" \
+      "  SKETCHUP_MCP_CLIENT_ID=#{client['id']}\n" \
+      "  SKETCHUP_MCP_SECRET=<el secreto de arriba>\n\n" \
+      'El secreto nunca viaja por la red: se usa para firmar (HMAC-SHA256).',
+      MB_OK
+    )
+  end
+
+  def self.security_create_client
+    return unless security_guard!
+    res = UI.inputbox(
+      ['Id (estable, p. ej. claude-desktop)', 'Nombre descriptivo',
+       "Perfil (#{Security::PROFILES.keys.join(' / ')})"],
+      ['', 'Cliente nuevo', 'modelador'], 'Crear cliente'
+    )
+    return if res.nil?
+    begin
+      secret = Security.store.create!(res[0].to_s, res[1].to_s, res[2].to_s.strip)
+    rescue SecurityError => e
+      UI.messagebox("No se pudo crear el cliente:\n\n#{e.message}", MB_OK)
+      return
+    end
+    UI.messagebox(
+      "Cliente '#{res[0]}' creado con perfil '#{res[2]}'.\n\n" \
+      "SECRETO (se muestra UNA sola vez; cópialo ahora):\n\n#{secret}\n\n" \
+      'Si lo pierdes, regenera el secreto desde este mismo menú.',
+      MB_OK
+    )
+  end
+
+  def self.security_change_profile
+    return unless security_guard!
+    ids = Security.store.clients.map { |c| c['id'] }.join(', ')
+    res = UI.inputbox(
+      ["Id del cliente (existentes: #{ids.empty? ? 'ninguno' : ids})",
+       "Perfil nuevo (#{Security::PROFILES.keys.join(' / ')})"],
+      ['default', 'modelador'], 'Cambiar perfil de un cliente'
+    )
+    return if res.nil?
+    begin
+      Security.store.set_profile!(res[0].to_s, res[1].to_s.strip)
+    rescue SecurityError => e
+      UI.messagebox("No se pudo cambiar el perfil:\n\n#{e.message}", MB_OK)
+      return
+    end
+    UI.messagebox("Perfil de '#{res[0]}' actualizado a '#{res[1]}'.\n\n" \
+                  'Los permisos cambian en la próxima petición.', MB_OK)
+  end
+
+  def self.security_revoke_client
+    return unless security_guard!
+    ids = Security.store.clients.map { |c| c['id'] }.join(', ')
+    res = UI.inputbox(
+      ["Id del cliente a REVOCAR (existentes: #{ids.empty? ? 'ninguno' : ids})"],
+      [''], 'Revocar cliente'
+    )
+    return if res.nil?
+    confirm = UI.messagebox(
+      "¿Revocar '#{res[0]}'? Sus sesiones activas se cortarán y dejará " \
+      'de autenticarse. La identidad se conserva para la auditoría.',
+      MB_YESNO
+    )
+    return unless confirm == IDYES
+    begin
+      Security.store.revoke!(res[0].to_s)
+    rescue SecurityError => e
+      UI.messagebox("No se pudo revocar:\n\n#{e.message}", MB_OK)
+      return
+    end
+    UI.messagebox("Cliente '#{res[0]}' revocado.", MB_OK)
+  end
+
+  def self.security_regenerate_client
+    return unless security_guard!
+    res = UI.inputbox(['Id del cliente'], ['default'],
+                      'Regenerar secreto de un cliente')
+    return if res.nil?
+    confirm = UI.messagebox(
+      "¿Regenerar el secreto de '#{res[0]}'? El secreto anterior dejará " \
+      'de funcionar (rotación). Tendrás que actualizar tu cliente MCP.',
+      MB_YESNO
+    )
+    return unless confirm == IDYES
+    begin
+      secret = Security.store.regenerate!(res[0].to_s)
+    rescue SecurityError => e
+      UI.messagebox("No se pudo regenerar:\n\n#{e.message}", MB_OK)
+      return
+    end
+    UI.messagebox(
+      "Nuevo secreto de '#{res[0]}' (se muestra UNA sola vez):\n\n#{secret}",
+      MB_OK
+    )
+  end
+
+  def self.security_link_http_client
+    return unless security_guard!
+    ids = Security.store.clients.map { |c| c['id'] }.join(', ')
+    res = UI.inputbox(
+      ["Id del cliente que usará el HTTP de la LAN (existentes: #{ids.empty? ? 'ninguno' : ids})"],
+      ['lan'], 'Vincular cliente HTTP (LAN)'
+    )
+    return if res.nil?
+    client = Security.store.find(res[0].to_s)
+    if client.nil?
+      UI.messagebox("Cliente desconocido o revocado: #{res[0]}", MB_OK)
+      return
+    end
+    save_setting('http_client_id', client['id'])
+    Security::Audit.record('sec.config', change: 'http_client_linked',
+                                        client: client['id'])
+    UI.messagebox(
+      "HTTP vinculado al cliente '#{client['id']}' (perfil #{client['profile']}).\n\n" \
+      'Si el servidor HTTP ya estaba activo, el cambio surte efecto en la ' \
+      'próxima petición. Recuerda: el token Bearer sigue siendo obligatorio.',
+      MB_OK
+    )
+  end
+
+  # Exportación local del registro de auditoría (hilo principal → panel OK).
+  def self.security_export_audit
+    path = UI.savepanel('Exportar registro de auditoría', Dir.home,
+                        "sketchup_mcp_auditoria_#{Time.now.strftime('%Y%m%d_%H%M%S')}.json")
+    return if path.nil?
+    begin
+      result = Security::Audit.export!(path)
+      UI.messagebox(
+        "Auditoría exportada a:\n#{result[:path]}\n\n" \
+        "Eventos: #{result[:events]}\n" \
+        "Cadena de hashes válida: #{result[:chain_valid] ? 'SÍ' : 'NO (¡revisar!)'}",
+        MB_OK
+      )
+    rescue StandardError => e
+      UI.messagebox("No se pudo exportar:\n\n#{e.class}: #{e.message}", MB_OK)
+    end
+  end
+
+  # Modo legado TCP: opt-in explícito, VISIBLE en el menú, registrado en
+  # auditoría y desactivado por defecto. Nunca se reactiva solo.
+  def self.security_toggle_legacy_tcp
+    enabled = Security.tcp_auth_mode == 'legacy_local'
+    if enabled
+      save_setting('tcp_auth', 'required')
+      Security::Audit.record('sec.config', change: 'legacy_tcp_off')
+      UI.messagebox('Modo legado DESACTIVADO. El TCP vuelve a exigir el ' \
+                    'handshake autenticado v2.', MB_OK)
+    else
+      confirm = UI.messagebox(
+        "¿Activar el MODO LEGADO del TCP (sin autenticar)?\n\n" \
+        "CUALQUIER proceso local podrá ejecutar comandos con TODOS los " \
+        'permisos (incluido borrar geometría o abrir/guardar archivos) ' \
+        'mientras esté activo.\n\n' \
+        'Úsalo SOLO para migrar clientes antiguos unos minutos y vuelve a ' \
+        'desactivarlo. Cada comando quedará registrado en la auditoría.',
+        MB_YESNO
+      )
+      return unless confirm == IDYES
+      save_setting('tcp_auth', 'legacy_local')
+      Security::Audit.record('sec.config', change: 'legacy_tcp_on')
+      UI.messagebox('Modo legado ACTIVADO. Recuerda desactivarlo cuando ' \
+                    'tus clientes hablen el protocolo v2.', MB_OK)
+    end
+  end
+
+  # execute_ruby: activación local con advertencia; preferencia estricta.
+  def self.security_toggle_ruby_execute
+    enabled = Security.ruby_execute_enabled?
+    if enabled
+      save_setting('ruby_execute_enabled', false)
+      Security::Audit.record('sec.config', change: 'ruby_execute_off')
+      UI.messagebox('execute_ruby BLOQUEADO de nuevo.', MB_OK)
+    else
+      confirm = UI.messagebox(
+        "¿Permitir execute_ruby (modo desarrollador)?\n\n" \
+        'Permitirá ejecutar CÓDIGO RUBY ARBITRARIO dentro de SketchUp ' \
+        'a los clientes con el permiso ruby.execute (perfil admin). ' \
+        'No hay sandbox real: puede leer/escribir archivos, lanzar ' \
+        'procesos o congelar SketchUp.\n\n' \
+        'Los privilegios del cliente se comprueban igualmente en cada ' \
+        'llamada, y cada ejecución queda auditada (hash del código).',
+        MB_YESNO
+      )
+      return unless confirm == IDYES
+      save_setting('ruby_execute_enabled', true)
+      Security::Audit.record('sec.config', change: 'ruby_execute_on')
+      UI.messagebox('execute_ruby PERMITIDO para clientes con permiso ' \
+                    'ruby.execute.', MB_OK)
+    end
+  end
+
+  # Restablecimiento total: único camino de recuperación con almacén
+  # corrupto. Doble confirmación; revoca todo (identidades y sesiones).
+  def self.security_reset_store
+    msg = "¿Restablecer TODAS las credenciales?\n\n" \
+          'Se creará un único cliente «default» nuevo (perfil admin) y ' \
+          'TODOS los clientes y sesiones actuales dejarán de funcionar. ' \
+          'El archivo dañado se conserva como copia .corrupt-*.'
+    return unless UI.messagebox(msg, MB_YESNO) == IDYES
+    msg2 = 'Última confirmación: ¿de verdad quieres descartar todos los clientes?'
+    return unless UI.messagebox(msg2, MB_YESNO) == IDYES
+    begin
+      secret = Security.store.reset_with_default!
+    rescue StandardError => e
+      UI.messagebox("No se pudo restablecer:\n\n#{e.class}: #{e.message}", MB_OK)
+      return
+    end
+    UI.messagebox(
+      "Almacén restablecido. Nuevo cliente 'default' (admin).\n\n" \
+      "SECRETO nuevo (se muestra UNA sola vez):\n\n#{secret}",
+      MB_OK
+    )
+  end
+
+  # ------------------------------------------------------------------
   # Autoarranque y persistencia de ajustes
   # ------------------------------------------------------------------
 
@@ -380,6 +690,16 @@ module SketchupMCP
     return unless load_setting('http_enabled', false)
     token = load_setting('http_token', '').to_s
     return if token.empty? # sin token no hay servidor HTTP (seguridad)
+    if Security.http_client.nil?
+      # v1.6: el servidor arranca IGUALMENTE (diagnóstico remoto: /health
+      # responde y /command explica el 403), pero SIN cliente vinculado no
+      # se despacha nada: un token válido ya no basta para ser admin. El
+      # vínculo se crea solo con la acción local explícita del menú.
+      SketchupMCP.event_log.push(:warn,
+        'HTTP: sin cliente vinculado, TODOS los comandos se denegarán (403). ' \
+        'Vincula uno en Extensiones → SketchUp MCP → Seguridad y clientes → ' \
+        'Vincular cliente HTTP (LAN)... (docs/MIGRACION_V160.md)')
+    end
     @http_server = build_http_server
     @http_server.start
   end

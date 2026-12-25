@@ -74,6 +74,7 @@ module SketchupMCP
         raise ArgumentError, "'commands' debe ser un array no vacío de {command, args}"
       end
       wants_progress = !Server.current_request.nil? && Server.current_request.wants_progress
+      bypass = !Server.current_request.nil? && Server.current_request.auth_bypass
       results = []
       list.each_with_index do |item, idx|
         unless item.is_a?(Hash) && item.key?('command')
@@ -82,6 +83,17 @@ module SketchupMCP
         handler = Commands.handler(item['command'])
         if handler.nil?
           raise ArgumentError, "Comando desconocido en batch[#{idx}]: #{item['command']}"
+        end
+        # v1.6: la autorización cubre CADA paso del lote, no solo el
+        # batch (AGENTS.md §7.3). Un cliente limitado no puede colar
+        # comandos prohibidos dentro de un batch permitido.
+        unless bypass
+          begin
+            Security::Authz.authorize!(item['command'], Commands.current_client)
+          rescue SecurityError => e
+            raise SecurityError,
+                  "batch[#{idx}] (#{item['command']}): #{e.message}"
+          end
         end
         # v1.5: cancelación cooperativa — el cliente puede pedir abortar el
         # batch en cualquier momento (línea {"cancel": id}); se comprueba
@@ -105,6 +117,9 @@ module SketchupMCP
           }
         rescue SketchupMCP::CancelledError
           raise # no se envuelve: dispatch la convierte en aborto limpio
+        rescue SketchupMCP::SecurityError
+          raise # denegación (permiso del paso o política de archivos): dispatch
+                # la reporta como denied sin abortar el resto del mensaje
         rescue StandardError => e
           raise ArgumentError,
                 "Fallo en batch[#{idx}] (#{item['command']}): #{e.class}: #{e.message}"

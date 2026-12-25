@@ -141,6 +141,13 @@ module SketchupMCP
       v
     end
 
+    # v1.6: cliente autenticado del comando en curso (para políticas de
+    # archivos y auditoría desde dentro de los handlers).
+    def current_client
+      req = Server.current_request
+      req && req.client
+    end
+
     # ------------------------------------------------------------------
     # COMANDOS: contexto del modelo
     # ------------------------------------------------------------------
@@ -297,3 +304,4 @@ require File.join(File.dirname(__FILE__), 'commands_extras')
 require File.join(File.dirname(__FILE__), 'commands_v12')
 require File.join(File.dirname(__FILE__), 'commands_booleans')
 require File.join(File.dirname(__FILE__), 'commands_models')
+require File.join(File.dirname(__FILE__), 'commands_security')

@@ -166,6 +166,12 @@ module SketchupMCP
         http: http ? http.status : { running: false },
         http_token_set: !SketchupMCP.load_setting('http_token', '').to_s.empty?,
         commands: Commands.names.length,
+        # v1.6: estado de seguridad (sin secretos). El TCP ya incluye
+        # auth_mode/sessions/security_clients dentro de tcp.status.
+        http_client_id: Security.http_client_id,
+        ruby_execute_enabled: Security.ruby_execute_enabled?,
+        audit_ok: Security::Audit.ok,
+        audit_path: File.join(Security.audit_dir, 'audit.jsonl'),
         versions: {
           plugin: SketchupMCP::VERSION,
           sketchup: Sketchup.version,

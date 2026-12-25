@@ -11,6 +11,15 @@ cd server
 pip install -e .        # o: pip install -r requirements.txt
 ```
 
+## Credenciales (obligatorias desde la v1.6.0)
+
+El plugin exige autenticación: copia el id y el secreto del cliente que
+verás en **SketchUp → Extensiones → SketchUp MCP → Seguridad y clientes →
+Ver credenciales de un cliente...** en las variables de entorno
+`SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET` (todas las configs de
+esta carpeta ya las incluyen como plantilla). Guía completa:
+[`docs/MIGRACION_V160.md`](../docs/MIGRACION_V160.md).
+
 ## Claude Desktop (Windows)
 
 Edita (o crea) el archivo:

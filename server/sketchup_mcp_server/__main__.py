@@ -47,6 +47,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "SKETCHUP_MCP_TOKEN).",
     )
     parser.add_argument(
+        "--sketchup-client-id", default=None,
+        help="Id del cliente MCP registrado en el plugin (v1.6, protocolo "
+        "autenticado; o variable SKETCHUP_MCP_CLIENT_ID). Se crea desde "
+        "el menú Seguridad y clientes de SketchUp.",
+    )
+    parser.add_argument(
+        "--sketchup-secret", default=None,
+        help="Secreto hexadecimal del cliente MCP (v1.6; o variable "
+        "SKETCHUP_MCP_SECRET). Nunca viaja por la red: firma el "
+        "desafío HMAC-SHA256 del handshake.",
+    )
+    parser.add_argument(
         "--sketchup-tls", action="store_true",
         help="Usar HTTPS (TLS) para el transporte http hacia el plugin "
         "(requiere «Activar HTTPS» en el plugin; o variable "
@@ -82,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         bridge.transport = args.sketchup_transport
     if args.sketchup_token:
         bridge.token = args.sketchup_token
+    if args.sketchup_client_id:
+        bridge.client_id = args.sketchup_client_id
+    if args.sketchup_secret:
+        bridge.secret = args.sketchup_secret
     if args.sketchup_tls:
         bridge.use_tls = True
     if args.sketchup_cafile:
@@ -96,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import tools_templates  # noqa: F401
     from . import tools_models  # noqa: F401
     from . import tools_v15  # noqa: F401
+    from . import tools_security  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":

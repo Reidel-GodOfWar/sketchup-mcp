@@ -363,6 +363,8 @@ module SketchupMCP
     register('open_model') do |args|
       require_args(args, 'path')
       raise ArgumentError, "El archivo no existe: #{args['path']}" unless File.exist?(args['path'])
+      # v1.6: política de rutas (raíces de lectura, traversal/symlinks).
+      Security::FilePolicy.check_read!(args['path'])
       model = Sketchup.active_model
       unsaved = unsaved_changes?(model)
       # Sketchup.open_file cierra el modelo actual sin confirmación; desde
@@ -394,6 +396,10 @@ module SketchupMCP
     register('save_model_as') do |args|
       require_args(args, 'path')
       model = Sketchup.active_model
+      # v1.6: política de rutas + sobrescritura explícita (files.overwrite).
+      Security::FilePolicy.check_write!(args['path'],
+                                        overwrite: args['overwrite'] == true,
+                                        client: current_client)
       model.save_as(args['path'])
       { saved: true, path: model.path }
     end
@@ -401,6 +407,9 @@ module SketchupMCP
     register('export_model') do |args|
       require_args(args, 'path')
       model = Sketchup.active_model
+      Security::FilePolicy.check_write!(args['path'],
+                                        overwrite: args['overwrite'] == true,
+                                        client: current_client)
       ext = File.extname(args['path']).downcase
       # model.export soporta según versión: .dae, .dwg, .dxf, .ifc, .obj,
       # .stl, .wrl, .x3d, .fbx, .3ds... (stl/obj pueden requerir opciones).
@@ -415,6 +424,7 @@ module SketchupMCP
 
     register('import_file') do |args|
       require_args(args, 'path')
+      Security::FilePolicy.check_read!(args['path'])
       model = Sketchup.active_model
       status = model.import(args['path'])
       { imported: status, path: args['path'] }
@@ -424,9 +434,28 @@ module SketchupMCP
     # Ejecución de Ruby (poder total, usar con cuidado)
     # ------------------------------------------------------------------
 
+    # v1.6: además del permiso ruby.execute del cliente (comprobado en
+    # dispatch), requiere la activación LOCAL explícita del usuario
+    # (preferencia estricta, fallo cerrado) y audita cada llamada con el
+    # hash del código — sin almacenar el código completo por defecto.
     register('execute_ruby') do |args|
       require_args(args, 'code')
-      result = eval(args['code'], TOPLEVEL_BINDING, 'MCP execute_ruby')
+      unless Security.ruby_execute_enabled?
+        Security::Audit.record('ruby.denied',
+          client: current_client ? current_client['id'] : nil,
+          reason: 'activacion local ausente')
+        raise SecurityError,
+              'execute_ruby está BLOQUEADO. El usuario debe activarlo ' \
+              'localmente en SketchUp: Extensiones → SketchUp MCP → ' \
+              'Seguridad y clientes → «execute_ruby: BLOQUEADO — activar ' \
+              '(modo desarrollador)». Prevé que no hay sandbox real. Para ' \
+              'casos recurrentes, docs/RECETAS_RUBY.md.'
+      end
+      code = args['code'].to_s
+      result = eval(code, TOPLEVEL_BINDING, 'MCP execute_ruby')
+      Security::Audit.record('ruby.executed',
+        client: current_client ? current_client['id'] : nil,
+        code_sha256: Security.sha256_hex(code), code_len: code.length)
       { result: result.is_a?(String) ? result : result.inspect }
     end
 

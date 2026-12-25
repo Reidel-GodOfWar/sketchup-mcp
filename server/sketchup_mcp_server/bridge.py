@@ -1,11 +1,21 @@
 """bridge.py — Conexión con el plugin Ruby de SketchUp (TCP local o HTTP+token).
 
-Transporte TCP (predeterminado, JSON-lines por socket persistente):
+Transporte TCP (v1.6: protocolo autenticado, JSON-lines por socket):
 
-    → {"id": 1, "command": "add_box", "args": {...}}
-    → {"cancel": 1}                        (v1.5, cancelación)
+    → {"hello": {"version": 2, "client_id": "..."}}
+    ← {"auth_challenge": {"session_id", "nonce", "version"}}
+    → {"auth_response": {"nonce", "mac"}}         (HMAC-SHA256 del secreto)
+    ← {"auth_ok": {"session_id", "client_id", "profile", "permissions"}}
+    → {"id": 1, "seq": n, "command": "add_box",
+    │    "args": "<json crudo>", "mac": "<hmac de sesión>"}
+    → {"cancel": 1, "seq": m, "mac": "..."}      (cancelación firmada)
     ← {"id": 1, "ok": true, "result": {...}}
-    ← {"progress": {"step": 1, "total": 5, ...}}   (v1.4, si se pidió)
+    ← {"progress": {...}}                           (si se pidió)
+
+    El secreto NUNCA viaja: firma el desafío (HMAC-SHA256) y deriva la
+    clave de sesión; cada mensaje lleva secuencia monotónica + MAC, lo
+    que impide repetición o modificación. Sesión caducada → el bridge
+    rehace el handshake y reintenta una vez.
 
 Transporte HTTP (v1.4, para usar el plugin desde otra máquina de la LAN):
 
@@ -29,9 +39,12 @@ cancelación cooperativa de la operación en curso (v1.5).
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import http.client
 import json
 import os
+import secrets
 import socket
 import ssl
 import threading
@@ -42,6 +55,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9871
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_HEARTBEAT_INTERVAL = 15.0
+PROTOCOL_VERSION = 2
+SESSION_LABEL = b"skmcp-session-v2"
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 
@@ -67,6 +82,8 @@ class SketchupBridge:
         heartbeat_interval: float | None = None,
         use_tls: bool = False,
         cafile: str | None = None,
+        client_id: str | None = None,
+        secret: str | None = None,
     ) -> None:
         if transport not in ("tcp", "http"):
             raise ValueError(f"Transporte inválido: {transport!r} (usa 'tcp' o 'http')")
@@ -75,6 +92,12 @@ class SketchupBridge:
         self.timeout = timeout
         self.transport = transport
         self.token = token
+        # v1.6: identidad del cliente para el protocolo autenticado del
+        # TCP (challenge-response HMAC-SHA256). Por defecto, del entorno
+        # SKETCHUP_MCP_CLIENT_ID / SKETCHUP_MCP_SECRET (creados por el
+        # usuario en el menú Seguridad y clientes del plugin).
+        self.client_id = client_id or os.environ.get("SKETCHUP_MCP_CLIENT_ID")
+        self.secret = secret or os.environ.get("SKETCHUP_MCP_SECRET")
         # v1.5: TLS para el transporte HTTP (LAN). cafile = certificado
         # autofirmado del plugin copiado a este equipo (verificación
         # estricta); sin cafile se confía en el certificado (LAN de
@@ -82,6 +105,11 @@ class SketchupBridge:
         self.use_tls = bool(use_tls)
         self.cafile = cafile
         self._ssl_context: ssl.SSLContext | None = None
+        # Sesión autenticada del protocolo v2 (clave + secuencia).
+        self._session_key: bytes | None = None
+        self._session_id: str | None = None
+        self._session_profile: str | None = None
+        self._seq = 0
         # Heartbeat: None → default (15 s); 0 → desactivado.
         if heartbeat_interval is None:
             heartbeat_interval = DEFAULT_HEARTBEAT_INTERVAL
@@ -104,7 +132,8 @@ class SketchupBridge:
     # ------------------------------------------------------------------
 
     def apply_env(self) -> None:
-        """Aplica SKETCHUP_MCP_HOST/PORT/TRANSPORT/TOKEN/HEARTBEAT/TLS/CAFILE."""
+        """Aplica SKETCHUP_MCP_HOST/PORT/TRANSPORT/TOKEN/HEARTBEAT/TLS/CAFILE
+        y las credenciales v1.6 CLIENT_ID/SECRET."""
         host = os.environ.get("SKETCHUP_MCP_HOST")
         if host:
             self.host = host
@@ -120,6 +149,12 @@ class SketchupBridge:
         token = os.environ.get("SKETCHUP_MCP_TOKEN")
         if token:
             self.token = token
+        client_id = os.environ.get("SKETCHUP_MCP_CLIENT_ID")
+        if client_id:
+            self.client_id = client_id
+        secret = os.environ.get("SKETCHUP_MCP_SECRET")
+        if secret:
+            self.secret = secret
         heartbeat = os.environ.get("SKETCHUP_MCP_HEARTBEAT")
         if heartbeat is not None:
             try:
@@ -161,13 +196,136 @@ class SketchupBridge:
             ) from exc
         sock.settimeout(self.timeout)
         self._sock = sock
+        # v1.6: el TCP exige el handshake autenticado antes de comandos.
+        self._handshake_locked()
         self._start_heartbeat()
+
+    # ------------------------------------------------------------------
+    # Protocolo autenticado v2 (v1.6)
+    # ------------------------------------------------------------------
+
+    def _handshake_locked(self) -> None:
+        """Handshake challenge-response HMAC-SHA256 (v2).
+
+        Firmas con el secreto del cliente el desafío del servidor y deriva
+        la clave de sesión. El secreto nunca se transmite. Requerido en
+        TODO servidor v1.6+; el modo legado sin autenticar es opt-in del
+        usuario en el plugin.
+        """
+        assert self._sock is not None
+        if not self.client_id or not self.secret:
+            self._sock = None
+            raise BridgeError(
+                "El plugin de SketchUp exige autenticación desde la v1.6 "
+                "(protocolo TCP v2) y este cliente no tiene credenciales. "
+                "En SketchUp: Extensiones → SketchUp MCP → Seguridad y "
+                "clientes → Ver credenciales de un cliente..., y configura "
+                "aquí SKETCHUP_MCP_CLIENT_ID y SKETCHUP_MCP_SECRET (o los "
+                "argumentos --sketchup-client-id/--sketchup-secret). Guía "
+                "completa: docs/MIGRACION_V160.md del repositorio."
+            )
+        try:
+            secret_bytes = bytes.fromhex(self.secret)
+        except ValueError as exc:
+            self._sock = None
+            raise BridgeError(
+                "SKETCHUP_MCP_SECRET no es un secreto hexadecimal válido "
+                "(64 caracteres). Vuelve a copiarlo desde el menú Seguridad "
+                "y clientes del plugin."
+            ) from exc
+        hello = {"hello": {"version": PROTOCOL_VERSION, "client_id": self.client_id}}
+        self._sock.sendall((json.dumps(hello) + "\n").encode("utf-8"))
+        challenge = self._read_auth_line()
+        if "auth_error" in challenge:
+            self._sock = None
+            err = challenge["auth_error"]
+            raise BridgeError(
+                f"SketchUp rechazó la autenticación ({err.get('code')}): "
+                f"{err.get('error')}"
+            )
+        if "auth_challenge" not in challenge:
+            self._sock = None
+            raise BridgeError(
+                f"Respuesta inesperada del servidor de SketchUp (se esperaba "
+                f"auth_challenge): {str(challenge)[:200]}. ¿El plugin es de "
+                "una versión anterior a la 1.6.0? Actualízalo con el .rbz "
+                "de la última Release."
+            )
+        server_nonce = challenge["auth_challenge"]["nonce"]
+        client_nonce = secrets.token_hex(16)
+        mac = hmac.new(
+            secret_bytes, (server_nonce + client_nonce).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        response = {"auth_response": {"nonce": client_nonce, "mac": mac}}
+        self._sock.sendall((json.dumps(response) + "\n").encode("utf-8"))
+        verdict = self._read_auth_line()
+        if "auth_ok" not in verdict:
+            self._sock = None
+            if "auth_error" in verdict:
+                err = verdict["auth_error"]
+                raise BridgeError(
+                    f"Autenticación rechazada por SketchUp ({err.get('code')}): "
+                    f"{err.get('error')}"
+                )
+            raise BridgeError(
+                f"Respuesta inesperada durante el handshake: {str(verdict)[:200]}"
+            )
+        self._session_key = hmac.new(
+            secret_bytes,
+            (server_nonce + client_nonce).encode("utf-8") + SESSION_LABEL,
+            hashlib.sha256,
+        ).digest()
+        self._session_id = verdict["auth_ok"].get("session_id")
+        self._session_profile = verdict["auth_ok"].get("profile")
+        self._seq = 0
+
+    def _read_auth_line(self) -> dict[str, Any]:
+        """Lee una línea del socket durante el handshake (con timeout corto)."""
+        assert self._sock is not None
+        self._sock.settimeout(10.0)
+        try:
+            return self._parse_line(self._sock_file_readline(), "handshake")
+        except (OSError, _ConnectionLost) as exc:
+            raise BridgeError(
+                f"Conexión perdida durante el handshake con SketchUp: {exc}"
+            ) from exc
+        finally:
+            try:
+                self._sock.settimeout(self.timeout)
+            except OSError:
+                pass
+
+    def _next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    def _message_mac(self, seq: int, request_id: int, command: str,
+                     args_json: str) -> str:
+        assert self._session_key is not None
+        return hmac.new(
+            self._session_key,
+            f"cmd|{seq}|{request_id}|{command}|{args_json}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def _cancel_mac(self, seq: int, request_id: int) -> str:
+        assert self._session_key is not None
+        return hmac.new(
+            self._session_key,
+            f"cancel|{seq}|{request_id}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
 
     def close(self) -> None:
         with self._lock:
             self._close_locked()
 
     def _close_locked(self) -> None:
+        self._session_key = None
+        self._session_id = None
+        self._session_profile = None
+        self._seq = 0
         if self._sock is not None:
             try:
                 self._sock.close()
@@ -199,6 +357,10 @@ class SketchupBridge:
             "tls": self.use_tls,
             "tls_cafile": self.cafile,
             "current_command": self._current_command,
+            # v1.6: identidad y sesión del protocolo autenticado.
+            "client_id": self.client_id,
+            "authenticated": self._session_key is not None,
+            "session_profile": self._session_profile,
         }
 
     # ------------------------------------------------------------------
@@ -243,8 +405,15 @@ class SketchupBridge:
                                 ) from exc
                             time.sleep(0.3)
                             continue
+                    # v1.6: mensaje del protocolo autenticado. Los args
+                    # viajan como cadena JSON cruda y el MAC cubre los bytes
+                    # exactos (sin ambigüedad de serialización entre lenguajes).
+                    args_json = json.dumps(payload_args, ensure_ascii=False)
+                    seq = self._next_seq()
                     line = json.dumps(
-                        {"id": request_id, "command": command, "args": payload_args,
+                        {"id": request_id, "seq": seq, "command": command,
+                         "args": args_json,
+                         "mac": self._message_mac(seq, request_id, command, args_json),
                          "progress": on_progress is not None},
                         ensure_ascii=False,
                     )
@@ -268,6 +437,16 @@ class SketchupBridge:
                             )
                         time.sleep(0.3)
                         continue
+                    # v1.6: sesión caducada (timeout de inactividad o secuencia
+                    # desincronizada): rehacer el handshake y reintentar una vez.
+                    if data.get("session_expired"):
+                        self._close_locked()
+                        if attempt == 1:
+                            continue
+                        raise BridgeError(
+                            f"La sesión con SketchUp caducó al ejecutar '{command}' "
+                            "y no se pudo reautenticar."
+                        )
                     # La validación de la respuesta va FUERA del try: un error
                     # lógico (ok=false) no debe disparar la reconexión.
                     return self._parse_response(data, request_id, command)
@@ -302,10 +481,17 @@ class SketchupBridge:
             sock = self._sock
             if sock is not None:
                 try:
-                    line = (json.dumps({"cancel": rid}, ensure_ascii=False) + "\n")
-                    sock.sendall(line.encode("utf-8"))
+                    # v1.6: cancelación firmada con la clave de sesión
+                    # (una línea {"cancel": id} anónima ya no se acepta).
+                    seq = self._seq + 1
+                    line = json.dumps(
+                        {"cancel": rid, "seq": seq, "mac": self._cancel_mac(seq, rid)},
+                        ensure_ascii=False,
+                    )
+                    sock.sendall((line + "\n").encode("utf-8"))
+                    self._seq = seq
                     sent = True
-                except OSError as exc:
+                except (OSError, AssertionError) as exc:
                     detail = str(exc)
         else:
             try:
@@ -544,8 +730,13 @@ class SketchupBridge:
         assert self._sock is not None
         self._hb_id -= 1
         request_id = self._hb_id
+        # v1.6: el ping del heartbeat usa el mismo formato firmado que
+        # cualquier otro comando (consume secuencia y verifica la sesión).
+        seq = self._next_seq()
         line = json.dumps(
-            {"id": request_id, "command": "ping", "args": {}}, ensure_ascii=False
+            {"id": request_id, "seq": seq, "command": "ping", "args": "{}",
+             "mac": self._message_mac(seq, request_id, "ping", "{}")},
+            ensure_ascii=False,
         )
         self._sock.settimeout(5.0)
         self._sock.sendall((line + "\n").encode("utf-8"))

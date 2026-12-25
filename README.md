@@ -83,10 +83,29 @@ pip install -e .
 
 ### 3. Conectar tu cliente IA
 
-Copia la config correspondiente de [`clients/`](clients/README.md):
-- **Claude Desktop**: `clients/claude_desktop_config.json` → `%APPDATA%\Claude\claude_desktop_config.json`
-- **opencode**: `clients/opencode_config.json` → tu `.opencode.json`
-- **otros**: `clients/generic_mcp_config.json`
+**v1.6: el protocolo exige autenticación.** Tras instalar el plugin,
+arranca SketchUp una vez: se crea el cliente `default` y sus credenciales
+(quedan en el menú **Extensiones → SketchUp MCP → Seguridad y clientes →
+Ver credenciales de un cliente...**). Añádelas a la configuración de tu
+cliente (`SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET`):
+
+```json
+{
+  "mcpServers": {
+    "sketchup": {
+      "command": "python",
+      "args": ["-m", "sketchup_mcp_server"],
+      "env": {
+        "SKETCHUP_MCP_PORT": "9871",
+        "SKETCHUP_MCP_CLIENT_ID": "default",
+        "SKETCHUP_MCP_SECRET": "<secreto que te mostró SketchUp>"
+      }
+    }
+  }
+}
+```
+
+Guía completa con perfiles y casos de error: **[`docs/MIGRACION_V160.md`](docs/MIGRACION_V160.md)**.
 
 ### 4. Verificar
 
@@ -181,16 +200,38 @@ La IA ve la lista de herramientas con sus descripciones y decide qué llamar; t�
 
 ## Seguridad
 
-- El servidor TCP escucha **solo en 127.0.0.1** (localhost): nadie exterior puede conectarse.
-- El servidor HTTP (opcional, para LAN) **exige token** y no arranca sin él;
-  el token se compara por digest SHA-256 y nunca se envía en las respuestas.
+**v1.6.0 — Security Foundation** (detalle completo en
+[`docs/SEGURIDAD.md`](docs/SEGURIDAD.md)):
+
+- **Ningún transporte acepta comandos anónimos**: el TCP local usa un
+  handshake desafío-respuesta **HMAC-SHA256** con clave de sesión, y cada
+  mensaje viaja firmado con **secuencia monotónica** (imposible repetir o
+  modificar sin que se detecte). Credenciales por cliente con revocación
+  individual, almacenadas con permisos 0600 y **fallo cerrado** si el
+  almacén está corrupto.
+- **Autorización central en Ruby antes de cada comando** (y de cada paso
+  de un `batch`): 16 permisos y 4 perfiles (`observador`, `modelador`,
+  `editor`, `admin`) — da a cada cliente lo justo.
+- **`execute_ruby` deshabilitado por defecto** y con doble puerta:
+  permiso del cliente + activación local del usuario (con advertencia);
+  cada uso queda auditado (hash del código, nunca el código).
+- **Políticas de archivos**: raíces permitidas de lectura/exportación,
+  traversal y symlinks bloqueados, y sobrescribir archivos exige
+  `"overwrite": true` + permiso `files.overwrite`.
+- **Auditoría persistente** JSONL con **cadena de hashes** y rotación:
+  quién, qué, cuánto duró y qué se denegó — sin secretos jamás.
+- Servidor TCP en **127.0.0.1**; HTTP de LAN con **token** + validación
+  **anti DNS rebinding** + **TLS opcional** + límites de conexión
+  (v1.5.1) e identidad vinculada con permisos propios.
+- **Cadena de suministro**: `fastmcp` fijado y auditado con `pip-audit`
+  en CI, Dependabot y **SBOM + SHA256SUMS en cada Release**.
 - El bridge mantiene un **heartbeat** (ping cada 15 s por defecto,
   configurable con `SKETCHUP_MCP_HEARTBEAT`; `0` lo desactiva) que detecta
-  caídas de SketchUp y reconecta automáticamente.
-- Para la LAN hay dos capas: **token obligatorio** (digest SHA-256) y, desde
-  v1.5, **TLS opcional** con certificado propio del plugin (ver arriba).
-- `execute_ruby` da acceso total a la Ruby API: úsalo solo con clientes de confianza.
+  caídas de SketchUp y reconecta (re-autenticando) automáticamente.
 - Las operaciones se agrupan como operaciones deshacibles; Ctrl+Z revierte cualquier cambio. Las operaciones largas (batch, booleanas) se pueden **cancelar** y el modelo revierte atómicamente.
+- Un **modo legado** sin autenticar existe solo como opt-in local,
+  registrado en auditoría y desactivado por defecto, para migrar clientes
+  antiguos (ver `docs/MIGRACION_V160.md`).
 
 ### Firma digital (eliminar el aviso de «extensión sin firma»)
 

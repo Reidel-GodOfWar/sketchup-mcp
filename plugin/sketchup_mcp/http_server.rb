@@ -533,9 +533,27 @@ module SketchupMCP
         return
       end
 
+      # v1.6: el transporte HTTP (Bearer token) ejecuta los comandos con
+      # la identidad del cliente vinculado (http_client_id): es la que
+      # determina los permisos (AGENTS.md §7.3). Sin vínculo, denegado —
+      # un token válido ya no basta para ser admin.
+      client = Security.http_client
+      if client.nil?
+        Security::Audit.record('auth.rejected', reason: 'http_no_client',
+                                                command: data['command'].to_s)
+        respond_json(sock, 403, {
+          ok: false,
+          error: 'El servidor HTTP no tiene cliente vinculado. Vincula uno ' \
+                 'desde Extensiones → SketchUp MCP → Seguridad y clientes → ' \
+                 'Vincular cliente HTTP... (docs/MIGRACION_V160.md).'
+        })
+        return
+      end
+
       sink = HttpSink.new
       req = Request.new(nil, data['id'], data['command'], data['args'],
-                        sink: sink, wants_progress: data['progress'] == true)
+                        sink: sink, wants_progress: data['progress'] == true,
+                        client: client)
       Server.queue << req
       SketchupMCP.event_log.push(:info,
                                  "HTTP: #{data['command']} encolado (id #{data['id']})")

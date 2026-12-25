@@ -18,6 +18,9 @@ $LOAD_PATH.unshift(File.join(this_dir, 'stubs'))
 $LOAD_PATH.unshift(File.join(this_dir, '..', 'plugin'))
 
 MB_OK = 0
+MB_YESNO = 4
+IDYES = 6
+IDNO = 7
 
 # ------------------------------------------------------------------
 # Geom
@@ -784,6 +787,13 @@ module Sketchup
   def self.open_file(path); File.exist?(path) ? $mock_model : nil; end
   def self.read_default(section, key); $defaults[[section, key]]; end
   def self.write_default(section, key, value); $defaults[[section, key]] = value; end
+  # v1.6: directorio de soporte del usuario (security.rb lo usa si no hay
+  # SKETCHUP_MCP_SECURITY_DIR en el entorno; los tests siempre la fijan).
+  def self.support_path
+    dir = File.join(Dir.tmpdir, 'sketchup_mcp_mock_support')
+    Dir.mkdir(dir) unless Dir.exist?(dir)
+    dir
+  end
   def self.send_action(id); true; end
   def self.find_support_file(name)
     return nil unless name.to_s.downcase == 'components'
@@ -798,7 +808,7 @@ end
 
 module UI
   def self.messagebox(msg, type = 0); $ui_messages << msg; end
-  def self.inputbox(prompts, defaults, title); [defaults[0].to_s]; end
+  def self.inputbox(prompts, defaults, title); defaults.map(&:to_s); end
   def self.menu(name); MockMenu.new; end
   def self.start_timer(interval, repeat = false, &block)
     # Sin hilo principal de UI: sondear la cola con un hilo propio.
@@ -894,11 +904,29 @@ if ARGV[1] && ARGV[2]
   if ARGV[3].to_s == '--limits' && ARGV[4] && ARGV[5]
     $defaults[['sketchup_mcp', 'http_read_timeout']] = ARGV[4].to_f
     $defaults[['sketchup_mcp', 'http_max_clients']] = ARGV[5].to_i
-  elsif ARGV[3] && ARGV[4]
+  elsif ARGV[3] && ARGV[4] && !ARGV[3].to_s.start_with?('--')
+    # v1.6: los flags (--http-client, --legacy-tcp...) empiezan por '--';
+    # solo son CERT KEY si ninguno es un flag (el elsif antiguo interpretaba
+    # '--http-client' 'default' como certificado y rompía el HTTPS).
     $defaults[['sketchup_mcp', 'https']] = true
     $defaults[['sketchup_mcp', 'https_cert']] = ARGV[3]
     $defaults[['sketchup_mcp', 'https_key']] = ARGV[4]
   end
+end
+# Flags v1.6 (al final del ARGV: no colisionan con CERT KEY de TLS ni con
+# --limits). Los tests de seguridad los usan para configurar el mock:
+#   --legacy-tcp   → tcp_auth=legacy_local (protocolo v1 sin autenticar)
+#   --http-client ID → vincula el cliente de identidad del HTTP
+#   --ruby-exec    → activa execute_ruby (gate global con activación)
+flags = ARGV.select { |a| a.to_s.start_with?('--') }
+if flags.include?('--legacy-tcp')
+  $defaults[['sketchup_mcp', 'tcp_auth']] = 'legacy_local'
+end
+if (idx = ARGV.index('--http-client')) && ARGV[idx + 1]
+  $defaults[['sketchup_mcp', 'http_client_id']] = ARGV[idx + 1]
+end
+if flags.include?('--ruby-exec')
+  $defaults[['sketchup_mcp', 'ruby_execute_enabled']] = true
 end
 
 require File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')

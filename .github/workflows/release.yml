@@ -42,6 +42,7 @@ jobs:
           ruby tests/test_solid_ops.rb
           ruby tests/test_solid_ops_v14.rb
           ruby tests/test_panel_v15.rb
+          ruby tests/test_security_v16.rb
           find plugin -name '*.rb' -exec ruby -c {} \;
 
       - name: Empaquetar plugin SketchUp (.rbz)
@@ -50,6 +51,12 @@ jobs:
       - name: Empaquetar servidor MCP (wheel + sdist)
         run: python -m build --outdir dist server
 
+      - name: SBOM (CycloneDX) + verificación de hashes
+        run: |
+          python scripts/generate_sbom.py dist dist/sbom.cdx.json
+          sha256sum dist/*.rbz dist/*.whl dist/*.tar.gz > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
       - name: Publicar Release con artefactos
         uses: softprops/action-gh-release@v2
         with:
@@ -57,5 +64,7 @@ jobs:
             dist/*.rbz
             dist/*.whl
             dist/*.tar.gz
+            dist/sbom.cdx.json
+            dist/SHA256SUMS.txt
           generate_release_notes: true
           fail_on_unmatched_files: true

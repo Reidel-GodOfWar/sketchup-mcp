@@ -307,7 +307,8 @@ module SketchupMCP
             <h2>Servidor TCP (local)</h2>
             <div class="row"><span class="k">Estado</span><span id="tcp-state"></span></div>
             <div class="row"><span class="k">Puerto</span><span id="tcp-port"></span></div>
-            <div class="row"><span class="k">Clientes</span><span id="tcp-clients"></span></div>
+            <div class="row"><span class="k">Autenticación</span><span id="tcp-auth"></span></div>
+            <div class="row"><span class="k">Sesiones / clientes</span><span id="tcp-sessions"></span></div>
             <div class="row"><span class="k">Cola</span><span id="tcp-queue"></span></div>
             <div class="row"><span class="k">Activo</span><span id="tcp-uptime"></span></div>
           </div>
@@ -375,7 +376,15 @@ module SketchupMCP
               document.getElementById('tcp-state').innerHTML =
                 badge(data.tcp.running, data.tcp.running ? 'ACTIVO' : 'DETENIDO');
               document.getElementById('tcp-port').textContent = data.tcp.port;
-              document.getElementById('tcp-clients').textContent = data.tcp.clients;
+              // v1.6: el modo de autenticación es VISIBLE (un legado activo
+              // tiene que verse en rojo en todo momento).
+              var legacy = data.tcp.auth_mode === 'legacy_local';
+              document.getElementById('tcp-auth').innerHTML =
+                badge(!legacy, legacy ? 'LEGADO (sin autenticar)' : 'HMAC-SHA256 (v2)');
+              document.getElementById('tcp-sessions').textContent =
+                (data.tcp.sessions === undefined ? '—' : data.tcp.sessions) +
+                ' / ' +
+                (data.tcp.security_clients === undefined ? '—' : data.tcp.security_clients);
               document.getElementById('tcp-queue').textContent = data.tcp.queue;
               document.getElementById('tcp-uptime').textContent = fmtUp(data.tcp.uptime);
               document.getElementById('http-state').innerHTML =

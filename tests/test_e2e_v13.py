@@ -27,7 +27,11 @@ sys.path.insert(0, SERVER_DIR)
 from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 
 
+import sec_helper
+
+
 def start_mock(port: int) -> subprocess.Popen:
+    sec_dir = sec_helper.prepare_security_env('v13')
     proc = subprocess.Popen(
         [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port)],
         stdout=subprocess.PIPE,
@@ -37,6 +41,7 @@ def start_mock(port: int) -> subprocess.Popen:
     for _ in range(50):
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                sec_helper.default_credentials(sec_dir)
                 return proc
         except OSError:
             if proc.poll() is not None:
@@ -207,7 +212,7 @@ class TestBooleans(unittest.TestCase):
         self.assertTrue(names["pong"])
         # get_versions debe reportar la versión del plugin con booleanas
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.5.1")
+        self.assertEqual(versions["plugin"], "1.6.0")
 
 
 class TestBatchRefs(unittest.TestCase):

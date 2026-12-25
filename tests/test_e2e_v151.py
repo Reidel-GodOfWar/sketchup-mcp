@@ -36,9 +36,13 @@ sys.path.insert(0, SERVER_DIR)
 from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 
 
+import sec_helper
+
+
 def start_mock(port: int, http_port: int | None = None,
                token: str | None = None, read_timeout: float | None = None,
                max_clients: int | None = None) -> subprocess.Popen:
+    sec_dir = sec_helper.prepare_security_env('v151')
     argv = [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port)]
     if http_port and token:
         argv += [str(http_port), token]
@@ -46,6 +50,7 @@ def start_mock(port: int, http_port: int | None = None,
             # Marcador --limits: el mock también acepta CERT KEY en esas
             # posiciones para los tests TLS de la v1.5 (no se mezclan).
             argv += ["--limits", str(read_timeout), str(max_clients or 8)]
+    argv += ['--http-client', 'default']
     proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
@@ -69,6 +74,7 @@ def start_mock(port: int, http_port: int | None = None,
         except OSError:
             pass
         if ready:
+            sec_helper.default_credentials(sec_dir)
             return proc
         if proc.poll() is not None:
             out = proc.stdout.read() if proc.stdout else ""
@@ -183,7 +189,8 @@ class TestDocumentLifecycle(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".skp", delete=False) as f:
             skp = f.name
         try:
-            res = self.bridge.call("save_model_as", {"path": skp})
+            # v1.6: sobrescribir un archivo existente es explícito.
+            res = self.bridge.call("save_model_as", {"path": skp, "overwrite": True})
             self.assertTrue(res["saved"])
             res2 = self.bridge.call("save_model")
             self.assertTrue(res2["saved"])

@@ -8,6 +8,8 @@ lectura y prompts de flujo de trabajo.
 
 from __future__ import annotations
 
+import json
+
 import asyncio
 import threading
 from typing import Any
@@ -148,21 +150,24 @@ async def run_batch(commands: list[dict[str, Any]], ctx: Context) -> dict[str, A
 
 
 # ----------------------------------------------------------------------
-# Recursos MCP (solo lectura; los clientes que los soporten pueden leer
-# el estado sin gastar llamadas a herramientas)
+# Recursos MCP (solo lectura; los clientes que los soporten pueden
+# leer el estado sin gastar llamadas a herramientas).
+#
+# v1.6 (cadena de suministro): fastmcp 3.x exige que los recursos
+# devuelvan str/bytes (no dicts, como hacía 2.x): se serializa a JSON.
 # ----------------------------------------------------------------------
 
 
 @mcp.resource("sketchup://context")
-def resource_context() -> dict[str, Any]:
-    """Contexto actual del modelo (nombre, capas, recuentos...)."""
-    return bridge.call("get_context")
+def resource_context() -> str:
+    """Contexto actual del modelo como JSON (nombre, capas, recuentos...)."""
+    return json.dumps(bridge.call("get_context"), ensure_ascii=False)
 
 
 @mcp.resource("sketchup://versions")
-def resource_versions() -> dict[str, Any]:
-    """Versiones de plugin, SketchUp y Ruby."""
-    return bridge.call("get_versions")
+def resource_versions() -> str:
+    """Versiones de plugin, SketchUp y Ruby como JSON."""
+    return json.dumps(bridge.call("get_versions"), ensure_ascii=False)
 
 
 # ----------------------------------------------------------------------

@@ -26,11 +26,16 @@ sys.path.insert(0, SERVER_DIR)
 from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 
 
+import sec_helper
+
+
 def start_mock(port: int, http_port: int | None = None,
                token: str | None = None) -> subprocess.Popen:
+    sec_dir = sec_helper.prepare_security_env('v14')
     argv = [RUBY, os.path.join(TESTS_DIR, "sketchup_mock.rb"), str(port)]
     if http_port and token:
         argv += [str(http_port), token]
+    argv += ['--http-client', 'default']
     proc = subprocess.Popen(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
@@ -54,6 +59,7 @@ def start_mock(port: int, http_port: int | None = None,
         except OSError:
             pass
         if ready:
+            sec_helper.default_credentials(sec_dir)
             return proc
         if proc.poll() is not None:
             out = proc.stdout.read() if proc.stdout else ""
@@ -154,7 +160,7 @@ class TestHTTPTransport(unittest.TestCase):
 
     def test_command_roundtrip(self):
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.5.1")
+        self.assertEqual(versions["plugin"], "1.6.0")
         box = self.bridge.call("add_box", {"origin": [0, 0, 0], "width": 12,
                                            "depth": 12, "height": 12})
         self.assertEqual(box["type"], "face")
@@ -217,7 +223,7 @@ class TestHTTPTransport(unittest.TestCase):
         self.assertTrue(status["tcp"]["running"])
         self.assertTrue(status["http"]["running"])
         self.assertTrue(status["http_token_set"])
-        self.assertEqual(status["versions"]["plugin"], "1.5.1")
+        self.assertEqual(status["versions"]["plugin"], "1.6.0")
 
 
 class TestMultiModel(unittest.TestCase):

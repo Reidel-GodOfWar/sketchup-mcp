@@ -1,14 +1,19 @@
 {
-  "_comment": "Cliente remoto (v1.4/v1.5): ejecuta el servidor MCP en OTRA máquina de la LAN y controla el SketchUp del equipo donde está el plugin. Requisitos: 1) en el equipo con SketchUp, activa Extensiones → SketchUp MCP → Servidor HTTP (LAN) y copia el token (Ver dirección y token...); 2) sustituye 192.168.1.50 por la IP de ese equipo y TU-TOKEN por el token real. El puerto HTTP por defecto es 9872. OPCIONAL (v1.5): si activaste HTTPS en el plugin («Activar HTTPS (certificado propio)»), añade \"--sketchup-tls\" a args (y \"--sketchup-cafile\", \"RUTA\\al\\sketchup_mcp.crt\" si copiaste el certificado y quieres verificación estricta).",
+  "_comment": "Cliente remoto (v1.4+): ejecuta el servidor MCP en OTRA máquina de la LAN y controla el SketchUp del equipo donde está el plugin. Requisitos: 1) en el equipo con SketchUp, activa Extensiones → SketchUp MCP → Servidor HTTP (LAN); al activarlo desde el menú se crea y vincula automáticamente el cliente de identidad 'lan' (perfil editor) y se copia el token (Ver dirección y token...); 2) sustituye 192.168.1.50 por la IP de ese equipo y TU-TOKEN por el token real (puerto HTTP por defecto 9872). v1.5: con HTTPS activado añade --sketchup-tls (y --sketchup-cafile para verificación estricta). v1.6: el token autentica el TRANSPORTE; los permisos de los comandos son los del cliente vinculado en el plugin (menú Seguridad y clientes → Vincular cliente HTTP...).",
   "mcpServers": {
     "sketchup": {
       "command": "python",
       "args": [
-        "-m", "sketchup_mcp_server",
-        "--sketchup-transport", "http",
-        "--sketchup-host", "192.168.1.50",
-        "--sketchup-port", "9872",
-        "--sketchup-token", "TU-TOKEN"
+        "-m",
+        "sketchup_mcp_server",
+        "--sketchup-transport",
+        "http",
+        "--sketchup-host",
+        "192.168.1.50",
+        "--sketchup-port",
+        "9872",
+        "--sketchup-token",
+        "TU-TOKEN"
       ]
     }
   }

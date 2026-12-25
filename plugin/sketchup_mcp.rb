@@ -10,7 +10,7 @@ require 'extensions.rb'
 module SketchupMCP
   PLUGIN_ROOT = File.dirname(__FILE__).freeze
   PLUGIN_NAME = 'SketchUp MCP'.freeze
-  VERSION = '1.5.1'.freeze
+  VERSION = '1.6.0'.freeze
 
   # ------------------------------------------------------------------
   # Información del desarrollador (se muestra en «Acerca de» y en el
@@ -48,12 +48,13 @@ module SketchupMCP
     )
     EXTENSION_LOADER.description =
       'Conecta SketchUp con modelos de IA mediante MCP (Model Context Protocol). ' \
-      'Servidor TCP local + servidor HTTP/HTTPS con token para LAN, 87 comandos: ' \
-      'modelado, operaciones booleanas (unión/resta/intersección en Ruby puro ' \
-      'con fusión de caras coplanarias), plantillas paramétricas, matrices de ' \
-      'copias, selección avanzada, cotas, secciones, estilos, sombras, ' \
-      'biblioteca de componentes, gestión multi-modelo, panel de estado en ' \
-      'vivo y cancelación de operaciones largas.'
+      'Seguridad por defecto (v1.6): protocolo TCP autenticado HMAC-SHA256, ' \
+      'permisos por cliente (observador/modelador/editor/admin), auditoría ' \
+      'persistente con cadena de hashes, políticas de archivos y execute_ruby ' \
+      'deshabilitado por defecto. 89 comandos: modelado, booleanas en Ruby ' \
+      'puro, plantillas paramétricas, matrices, selección, cotas, secciones, ' \
+      'estilos, sombras, biblioteca, multi-modelo, panel de estado y ' \
+      'cancelación de operaciones. HTTP/HTTPS con token para LAN.'
     EXTENSION_LOADER.version = VERSION
     EXTENSION_LOADER.creator = DEVELOPER
     EXTENSION_LOADER.copyright = '© 2026 Reidel Alcantara — MIT License'

@@ -4,6 +4,90 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.6.0] — 2026-12-26
+
+Security Foundation (Fase 1 del ROADMAP 2.0.0): **ningún transporte acepta
+comandos anónimos**, identidad y permisos verificables por cliente,
+`execute_ruby` tras doble puerta, auditoría persistente encadenada,
+políticas de archivos y cadena de suministro. Protocolo TCP v2
+autenticado (handshake HMAC-SHA256); el bridge Python lo habla solo con
+credenciales. 263 tests Python (+50 vs v1.5.1) + 78 Ruby (+28).
+Guía de migración: `docs/MIGRACION_V160.md`; modelo: `docs/SEGURIDAD.md`.
+
+### Añadido
+
+- **Protocolo TCP autenticado (v2)**: desafío-respuesta HMAC-SHA256 con
+  nonces frescos, clave de sesión derivada por conexión, MAC de cada
+  mensaje con secuencia monotónica estricta (anti-repetición/modificación),
+  comparación en tiempo constante y sesiones con caducidad (15 min de
+  inactividad). Límites: 3 fallos de MAC por conexión, 16 sesiones, 8
+  clientes TCP, líneas ≤10 MB, handshake con plazo. El secreto jamás se
+  transmite ni se registra.
+- **Credenciales por cliente** (`security/clients.json`, 0600, escritura
+  atómica): ids estables, perfiles, permisos extra, revocación con corte
+  de sesiones en caliente, regeneración de secreto y restablecimiento con
+  respaldo del archivo dañado. Primer arranque: cliente `default`
+  (perfil admin) + revelado solo bajo petición local.
+- **Autorización central en Ruby antes de despachar**: tabla de permisos
+  y riesgo de los 89 comandos (test que exige cobertura completa),
+  16 permisos y 4 perfiles (observador/modelador/editor/admin).
+  `batch` autoriza CADA paso; denegaciones accionables con permiso,
+  comando, cliente y perfil (`{ok:false, denied:true, ...}`).
+- **Comandos de auditoría** `get_audit_log` / `export_audit_log`
+  (permiso `security.manage`) con cadena verificada y filtros.
+- **Registro de auditoría persistente** (`security/audit/audit.jsonl`):
+  JSONL versionado, cadena de hashes (tamper-evident), rotación 512 KB x3,
+  filtros anti-secretos, eventos de autenticación, comandos con
+  duración/resultado, denegaciones, cambios de configuración de
+  seguridad, uso de `execute_ruby` (hash del código, no el código) y
+  accesos a archivos rechazados.
+- **Políticas de archivos**: raíces de lectura/exportación configurables
+  (`file_roots_read`/`file_roots_export`), canonicalización con
+  realpath (traversal y symlinks fuera de raíz rechazados) y
+  sobrescritura explícita `"overwrite": true` + permiso
+  `files.overwrite` en `save_model_as`, `export_model` y
+  `save_component`.
+- **Menú «Seguridad y clientes»**: ver credenciales, crear/cambiar perfil/
+  revocar/regenerar, vincular cliente HTTP, exportar auditoría, modo
+  legado TCP (opt-in, VISIBLE, registrado), activación de `execute_ruby`
+  con advertencia y restablecimiento con doble confirmación.
+- **Cadena de suministro**: `fastmcp` fijado a 3.2.0 (auditado con
+  `pip-audit` en CI; GHSA-7xgj-8392-5q4r documentado como no aplicable y
+  migración planificada), Dependabot (pip + actions), **SBOM CycloneDX**
+  y `SHA256SUMS.txt` en cada Release, y `ruby 3.4` en CI (el plugin usa
+  `IO#timeout` de Ruby 3.2+, integrado en SketchUp 2024+).
+- Bridge/CLI: `SKETCHUP_MCP_CLIENT_ID`/`SKETCHUP_MCP_SECRET` y flags
+  `--sketchup-client-id`/`--sketchup-secret`; re-autenticación
+  transparente al caducar la sesión; errores que explican la migración.
+
+### Cambiado
+
+- El HTTP de la LAN ejecuta los comandos con la identidad del **cliente
+  vinculado** (`http_client_id`): un token válido ya no basta. Al
+  activarlo desde el menú se crea y vincula `lan` (perfil editor); sin
+  vínculo, `/command` responde 403 con la explicación (y `/health`
+  sigue vivo para diagnóstico).
+- Los recursos MCP devuelven JSON serializado (compatibilidad fastmcp 3).
+
+### Seguridad
+
+- **`execute_ruby` deshabilitado por defecto** (preferencia estricta,
+  fallo cerrado) y con doble puerta: permiso `ruby.execute` del cliente
+  + activación local del usuario con advertencia de que NO hay sandbox.
+- `open_model`/`import_file`/`load_component` sujetos a raíces de
+  lectura; `get_view_screenshot`/vistas siguen siendo de solo lectura.
+- Cancelaciones firmadas: la línea `{"cancel": id}` anónima ya no se
+  acepta en el TCP (un atacante local no puede abortar operaciones ajenas).
+- Fallo cerrado ante preferencias corruptas: `tcp_auth`,
+  `ruby_execute_enabled`, almacén de credenciales y cadena de auditoría.
+
+### Corregido
+
+- Bug interno: sesiones recién creadas se podaban como «caducadas» al
+  instante (estado `:challenged` confundido con expiración), lo que podía
+  perder sesiones establecidas del registro y romper la revocación.
+- Mock de tests: `--http-client ID` ya no se interpreta como CERT/KEY.
+
 ## [1.5.1] — 2026-12-26
 
 Integridad y correcciones críticas (Fase 0 del ROADMAP reanclado): sin
