@@ -1,0 +1,94 @@
+"""tools_booleans.py — Herramientas de operaciones booleanas (v1.3.0).
+
+unión / resta / intersección entre sólidos, ejecutadas por el motor CSG
+en Ruby puro del plugin (solid_ops.rb). Ambas entidades deben ser grupos
+o componentes que SketchUp reconozca como sólidos (cerrados).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .bridge import bridge
+from .core import mcp
+
+IN3_TO_M3 = 0.0254**3
+IN3_TO_FT3 = 1.0 / 1728.0
+
+
+def _with_volume_units(result: Any) -> Any:
+    """Añade conversiones de volumen (in³ -> m³, ft³) si procede."""
+    if isinstance(result, dict) and isinstance(result.get("volume"), (int, float)):
+        v = float(result["volume"])
+        result["volume_m3"] = round(v * IN3_TO_M3, 8)
+        result["volume_ft3"] = round(v * IN3_TO_FT3, 6)
+    return result
+
+
+@mcp.tool
+def boolean_union(entity_a: Any, entity_b: Any, keep_originals: bool = False,
+                  result_name: str | None = None) -> dict[str, Any]:
+    """Une dos sólidos en uno solo (como los Solid Tools de SketchUp).
+
+    Fusiona grupo/componente A y B en un nuevo grupo; las partes
+    solapadas se funden y las caras coincidentes desaparecen. Los
+    originales se borran (keep_originals=False, como los Solid Tools
+    nativos; Ctrl+Z lo devuelve todo).
+
+    Args:
+        entity_a: Primer sólido (entityID o {type, id}).
+        entity_b: Segundo sólido.
+        keep_originals: True para conservar los sólidos originales.
+        result_name: Nombre opcional del grupo resultante.
+
+    Ejemplo: unir la tapa y el cuerpo de una caja, o dos edificios
+    adosados en un único volumen.
+    """
+    return _with_volume_units(bridge.call("boolean_union", {
+        "entity_a": entity_a, "entity_b": entity_b,
+        "keep_originals": keep_originals, "result_name": result_name,
+    }))
+
+
+@mcp.tool
+def boolean_subtract(target: Any, tool: Any, keep_originals: bool = False,
+                      result_name: str | None = None) -> dict[str, Any]:
+    """Resta un sólido de otro: target menos tool (huecos y cavidades).
+
+    Ideal para abrir huecos de puertas/ventanas en muros, vaciar
+    interiores o crear molduras: el sólido `tool` talla el `target`.
+    Las caras internas del hueco se generan volteadas (cavidad).
+
+    Args:
+        target: Sólido al que se le quita material.
+        tool: Sólido que se resta (la "herramienta de corte").
+        keep_originals: True para conservar los sólidos originales.
+        result_name: Nombre opcional del grupo resultante.
+
+    Ejemplo: muro (add_box en un grupo) menos caja de ventana cruzando el
+    muro -> hueco pasante con jambas.
+    """
+    return _with_volume_units(bridge.call("boolean_subtract", {
+        "entity_a": target, "entity_b": tool,
+        "keep_originals": keep_originals, "result_name": result_name,
+    }))
+
+
+@mcp.tool
+def boolean_intersect(entity_a: Any, entity_b: Any, keep_originals: bool = False,
+                      result_name: str | None = None) -> dict[str, Any]:
+    """Intersección de dos sólidos: solo la parte común a ambos.
+
+    Útil para recortar un volumen contra otro (p. ej. dejar solo la parte
+    de un edificio que cae dentro de un solar).
+
+    Args:
+        entity_a: Primer sólido (entityID o {type, id}).
+        entity_b: Segundo sólido.
+        keep_originals: True para conservar los sólidos originales.
+        result_name: Nombre opcional del grupo resultante.
+    """
+    return _with_volume_units(bridge.call("boolean_intersect", {
+        "entity_a": entity_a, "entity_b": entity_b,
+        "keep_originals": keep_originals, "result_name": result_name,
+    }))

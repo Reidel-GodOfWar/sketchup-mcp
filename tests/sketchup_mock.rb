@@ -32,6 +32,17 @@ module Geom
     def to_a; [@x, @y, @z]; end
     def ==(other); other.is_a?(Point3d) && to_a == other.to_a; end
     def inspect; "Point3d(#{@x}, #{@y}, #{@z})"; end
+    # Transformar por una Transformation (lo usa solid_ops para llevar
+    # caras a coordenadas de mundo). Layout del mock: column-major con la
+    # traslación en tarray[12..14], consistente con Transformation#*.
+    def transform(t)
+      m = t.to_a
+      Point3d.new(
+        m[0] * @x + m[4] * @y + m[8] * @z + m[12],
+        m[1] * @x + m[5] * @y + m[9] * @z + m[13],
+        m[2] * @x + m[6] * @y + m[10] * @z + m[14]
+      )
+    end
   end
 
   class Vector3d
@@ -196,11 +207,15 @@ class MockFace < MockEntity
     @vertex_pts = pts
   end
   def vertices; @vertex_pts.map { |p| MockEdge::VertexRef.new(p) }; end
+  # memoizado: extract_faces compara los loops internos con la MISMA
+  # referencia de outer_loop (face.loops incluye al outer en la API real)
   def outer_loop
-    verts = vertices # capturar antes: dentro del bloque self es loop_obj
-    loop_obj = Object.new
-    loop_obj.define_singleton_method(:vertices) { verts }
-    loop_obj
+    @outer_loop ||= begin
+      verts = vertices
+      loop_obj = Object.new
+      loop_obj.define_singleton_method(:vertices) { verts }
+      loop_obj
+    end
   end
   def normal
     a = @vertex_pts[0]; b = @vertex_pts[1]; c = @vertex_pts[2]
@@ -212,6 +227,11 @@ class MockFace < MockEntity
       u[2] * v[0] - u[0] * v[2],
       u[0] * v[1] - u[1] * v[0]
     ).normalize
+  end
+  # loops: el mock no modela agujeros, así que solo el contorno exterior
+  # (solid_ops comprueba respond_to?(:loops) y salta los bucles internos).
+  def loops
+    [outer_loop]
   end
   def area
     return 0.0 if @vertex_pts.length < 3

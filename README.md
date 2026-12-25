@@ -8,7 +8,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐   TCP local    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  JSON-lines    │  (dentro de         │
-│                  │                 │  78 herramientas  │  :9871         │   SketchUp Pro)     │
+│                  │                 │  83 herramientas  │  :9871         │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -16,11 +16,14 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 
 - **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos con estilo (color, fuente, negrita).
 - **Extrusión y edición**: push/pull, offset, mover, rotar, escalar, reflejar, borrar.
+- **Operaciones booleanas**: `boolean_union`, `boolean_subtract` e `boolean_intersect` entre sólidos (motor CSG propio en Ruby puro, porque la Ruby API no expone los Solid Tools): huecos de puertas y ventanas, cavidades, fusiones y cortes — como los Solid Tools nativos, con un solo paso de deshacer.
+- **Plantillas paramétricas**: `build_from_template` construye piezas completas de una vez (casa con puerta y ventanas, edificio, mesa, silla, escalera, valla, estantería, marco) con parámetros en metros y validación que guía a la IA; `list_templates` descubre el catálogo.
 - **Matrices de copias**: `array_copy` lineal y `array_copy_radial` radial — columnas, vallas, escaleras o pilares alrededor de una mesa en un solo paso.
 - **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades, selección masiva por tipo, capa o caja 3D.
 - **Barridos y lotes**: `follow_me` para perfiles barridos (tuberías, molduras,
   barandillas) y `run_batch` para ejecutar varios comandos en una sola
-  llamada atómica (un solo paso de deshacer).
+  llamada atómica (un solo paso de deshacer), con placeholders `{"$ref": N}`
+  que reutilizan la entidad devuelta por pasos anteriores.
 - **Documentación**: cotas lineales (`add_dimension`), planos de sección
   (`add_section_plane`) y textos anotados — plantas, cortes y alzados.
 - **Presentación**: estilos visuales (`set_style`), sombras solares por
@@ -28,17 +31,17 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 78 herramientas.
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 83 herramientas.
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 79 comandos |
-| `server/` | Servidor MCP en Python (FastMCP) — 78 herramientas, bridge TCP |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 82 comandos |
+| `server/` | Servidor MCP en Python (FastMCP) — 83 herramientas, bridge TCP |
 | `clients/` | Configs listos para Claude Desktop, opencode y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 119 tests (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0 y v1.2.0) |
+| `tests/` | Mock de SketchUp en Ruby + 166 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.3.0) y 25 del motor booleano en Ruby puro |
 | `docs/` | Arquitectura y catálogo detallado de herramientas |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
@@ -48,7 +51,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.2.0.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.3.0.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 
@@ -93,6 +96,10 @@ Con el plugin activo, simplemente conversa con tu IA:
 > - "Exporta el modelo a STL en el escritorio" → `export_model`
 > - "Dame una captura de la vista actual" → `get_view_screenshot`
 > - "Haz un tubo: barre ese perfil circular por este camino" → `follow_me`
+> - "Abre un hueco de ventana de 1,2×1,2 m en ese muro" → grupo muro + grupo caja → `boolean_subtract`
+> - "Fusiona esos dos volúmenes en uno solo" → `boolean_union`
+> - "Construye una casa de 2 plantas con cubierta a dos aguas y 3 ventanas por fachada" → `build_from_template`
+> - "¿Qué plantillas hay y con qué parámetros?" → `list_templates`
 > - "Crea el suelo y la capa 'Estructura' de una sola vez" → `run_batch`
 > - "Oculta el mobiliario sin borrarlo" → `set_entity_visibility`
 
@@ -148,11 +155,17 @@ Notas sobre el proceso:
 # Tests del bridge (sin SketchUp)
 python tests/test_bridge.py
 
+# Motor booleano en Ruby puro (sin SketchUp ni mock)
+ruby tests/test_solid_ops.rb
+
 # E2E con mock de SketchUp (requiere ruby)
 RUBY_BIN=ruby python tests/test_e2e_protocol.py
 RUBY_BIN=ruby python tests/test_mcp_stdio.py
 RUBY_BIN=ruby python tests/test_e2e_extras.py
 RUBY_BIN=ruby python tests/test_mcp_extras.py
+RUBY_BIN=ruby python tests/test_e2e_v13.py   # booleanas + $ref
+RUBY_BIN=ruby python tests/test_mcp_v13.py   # ciclo MCP v1.3.0
+python tests/test_templates.py               # plantillas (sin mock)
 
 # Reempaquetar el .rbz tras cambiar el plugin
 bash scripts/build_rbz.sh
@@ -160,18 +173,20 @@ bash scripts/build_rbz.sh
 
 Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
 
-61 tests cubren el protocolo JSON-lines, la conversión de unidades, el ciclo MCP
-completo (initialize / tools/list / tools/call, recursos y prompts), la carga del
-plugin y las novedades de v1.1.0 (fixes, batch, follow me) — la suite completa
-son 119 con las novedades de v1.2.0 (matrices, selección avanzada, cotas,
-secciones, estilos, sombras, render, biblioteca de componentes, paginación y
-regresión UTF-8).
+166 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
+ciclo MCP completo (initialize / tools/list / tools/call, recursos y prompts),
+la carga del plugin y las novedades de v1.1.0–v1.3.0 (fixes, batch + $ref,
+follow me, matrices, selección avanzada, cotas, secciones, estilos, sombras,
+render, biblioteca de componentes, paginación, regresión UTF-8, operaciones
+booleanas por el protocolo completo y plantillas paramétricas). El motor
+booleano añade 25 tests en Ruby puro con volúmenes analíticos exactos.
 
 ## Limitaciones actuales
 
 - Requiere SketchUp **Pro de escritorio** (la versión web/Free no soporta Ruby).
 - `get_view_screenshot` devuelve la ruta del PNG por defecto; con `include_image=True` añade la imagen en base64 (para clientes con visión; se omite si pesa > 8 MB).
-- `undo`/`redo` usan acciones por nombre (`editUndo`/`editRedo`), por lo que funcionan igual en Windows y macOS. `run_batch` todavía no puede referenciar el resultado de un paso anterior dentro del mismo lote.
+- `undo`/`redo` usan acciones por nombre (`editUndo`/`editRedo`), por lo que funcionan igual en Windows y macOS.
+- Las operaciones booleanas requieren grupos/componentes cerrados (manifold; SketchUp los marca como «Sólido» en Entity Info). Un corte que atraviese exactamente un agujero de una cara es un caso degenerado: el resultado se reporta como no-manifold para que la IA pueda deshacer y reintentar con sólidos más simples.
 
 ## Acerca del desarrollador
 

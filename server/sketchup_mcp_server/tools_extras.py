@@ -70,18 +70,26 @@ def run_batch(commands: list[dict[str, Any]]) -> dict[str, Any]:
 
     Si un comando falla se revierten todos (un solo paso de deshacer).
     Menos viajes de ida y vuelta: ideal para operaciones multietapa.
-    NOTA: los comandos usan los nombres del protocolo del plugin
-    (add_box, draw_edge, move_entity...), y aún no se puede referenciar
-    dentro del batch el resultado de un paso anterior.
+    Los comandos usan los nombres del protocolo del plugin (add_box,
+    draw_edge, move_entity...).
+
+    Desde v1.3.0, los argumentos pueden referenciar el resultado de un
+    paso anterior con el placeholder {"$ref": N} (N = índice 0-based),
+    que se sustituye por la entidad devuelta por ese paso. Así se pueden
+    encadenar creaciones y modificaciones sin conocer los entityID de
+    antemano.
 
     Args:
         commands: Lista [{"command": "...", "args": {...}}, ...].
 
     Ejemplo:
         run_batch([
-          {"command": "draw_rectangle",
-           "args": {"origin": [0, 0, 0], "width": 196.85, "height": 98.43, "plane": "XY"}},
-          {"command": "add_layer", "args": {"name": "Muros"}},
+          {"command": "add_group", "args": {"name": "Muro"}},
+          {"command": "add_box",
+           "args": {"parent": {"$ref": 0}, "origin": [0, 0, 0],
+                    "width": 196.85, "depth": 7.87, "height": 110.24}},
+          {"command": "boolean_subtract",
+           "args": {"entity_a": {"$ref": 0}, "entity_b": {"$ref": 2}}},
         ])
     """
     return bridge.call("batch", {"commands": commands})

@@ -7,6 +7,7 @@ require File.join(File.dirname(__FILE__), 'server')
 require File.join(File.dirname(__FILE__), 'commands')
 require File.join(File.dirname(__FILE__), 'commands_geometry')
 require File.join(File.dirname(__FILE__), 'commands_scene')
+require File.join(File.dirname(__FILE__), 'commands_booleans')
 
 module SketchupMCP
   # Se ejecuta al cargar el plugin en cada arranque de SketchUp.

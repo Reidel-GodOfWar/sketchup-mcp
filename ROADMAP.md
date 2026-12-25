@@ -7,7 +7,29 @@ clientes ligeros (opencode + DeepSeek flash). Criterio rector: **mejorar sin
 romper lo que ya funciona** — solo cambios aditivos, cubiertos por tests
 antes de publicarse.
 
-Leyenda: ✅ hecho · 🔝 corto plazo (v1.2) · 🧭 mediano plazo · 💡 abierto.
+Leyenda: ✅ hecho · 🧭 mediano plazo (v1.4) · 💡 abierto.
+
+## ✅ v1.3.0 (hecho — 2026-12-25)
+
+El mediano plazo de modelado, con 47 tests nuevos (119 → 166 en Python +
+25 del motor en Ruby):
+
+8. **Operaciones booleanas**: motor CSG completo en Ruby puro
+   (`solid_ops.rb`, enfoque tipo Eneroth Solid Tools) porque la Ruby API
+   no expone los Solid Tools. `boolean_union` / `boolean_subtract` /
+   `boolean_intersect` entre grupos/componentes sólidos: corta caras por
+   la intersección de planos, clasifica fragmentos por paridad de rayos,
+   desduplica caras coplanares coincidentes, vuela las paredes de
+   cavidades y reporta manifold + volumen (in³/m³/ft³). 82 comandos Ruby.
+9. **Plantillas paramétricas**: `build_from_template` + `list_templates`
+   con 8 plantillas (casa, edificio, mesa, silla, escalera, valla,
+   estanteria, marco) que se expanden a un `batch` atómico; parámetros
+   con rangos validados y mensajes que permiten autocorrección, `unit`
+   (m/cm/mm/ft/in) y `position`.
+10. **Placeholders `$ref` en batch**: `{"$ref": N}` reutiliza la entidad
+    devuelta por el paso N (caras, aristas, grupos…) dentro de pasos
+    posteriores, anidado en arrays/objetos. Elimina la limitación
+    documentada en v1.2.0 y es la infraestructura de las plantillas.
 
 ## ✅ v1.2.0 (hecho — 2026-12-25)
 
@@ -60,32 +82,29 @@ Calidad de interacción para modelos ligeros:
 - CI en GitHub Actions (61 tests: bridge, E2E, ciclo MCP, carga del plugin).
 
 
-## 🧭 Mediano plazo
+## 🧭 Mediano plazo (v1.4)
 
-8. **Operaciones booleanas** (unión/resta/intersección): la Ruby API no las
-   expone; implementar en Ruby puro (enfoque tipo Eneroth Solid Tools) o
-   documentar recetas de `execute_ruby`. Requiere diseño de sólidos manifold.
-9. **Plantillas paramétricas**: `build_from_template('casa', plantas=2, …)`
-   como envoltorios de alto nivel sobre `run_batch`.
-10. **Placeholders en batch**: `{"$ref": 0}` para reutilizar el entity_id
-    devuelto por el paso 0 en pasos siguientes.
-11. **Notificaciones de progreso MCP** (logging/progress) para operaciones
-    largas + heartbeat automático del bridge (ping cada N s).
-12. **Multi-modelo**: gestionar varios documentos abiertos (hoy
-    `Sketchup.active_model` apunta al activo; `new_model`/`open_model` ya
-    cambian de contexto).
-13. **Transporte HTTP con token** para usar el servidor desde otra máquina
-    de la LAN de forma segura (hoy: solo 127.0.0.1, a propósito; ver
-    README §Seguridad).
+1. **Notificaciones de progreso MCP** (logging/progress) para operaciones
+   largas + heartbeat automático del bridge (ping cada N s).
+2. **Multi-modelo**: gestionar varios documentos abiertos (hoy
+   `Sketchup.active_model` apunta al activo; `new_model`/`open_model` ya
+   cambian de contexto).
+3. **Transporte HTTP con token** para usar el servidor desde otra máquina
+   de la LAN de forma segura (hoy: solo 127.0.0.1, a propósito; ver
+   README §Seguridad).
+4. **Mejoras del motor booleano**: fusión de caras coplanarias del
+   resultado (menos caras tras restas), soporte de sólidos con caras
+   curvas de altas densidades y recetas documentadas de `execute_ruby`
+   para casos degenerados.
 
 ## 💡 Abierto / ecosistema
 
-14. Publicar en PyPI (`pip install sketchup-mcp-server`) y el `.rbz` firmado
+5. Publicar en PyPI (`pip install sketchup-mcp-server`) y el `.rbz` firmado
     en Extension Warehouse (ver README §Firma digital).
-15. Panel de estado (HtmlDialog) con log en vivo y botones — mejor
+6. Panel de estado (HtmlDialog) con log en vivo y botones — mejor
     onboarding para quien no use clientes IA.
-16. Configs listos para más clientes (Zed, Cursor, Continue) en `clients/`.
-17. Benchmark de latencia del protocolo (JSON-lines vs binario) si el
+7. Configs listos para más clientes (Zed, Cursor, Continue) en `clients/`.
+8. Benchmark de latencia del protocolo (JSON-lines vs binario) si el
     modelado masivo lo exige.
 
 ## Cómo aportar una mejora

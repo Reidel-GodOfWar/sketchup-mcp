@@ -59,6 +59,12 @@ module SketchupMCP
     # batch: varios comandos en UNA sola operación deshacible (atómica:
     # si falla uno, se revierten todos). Menos viajes de ida y vuelta para
     # el cliente IA y un solo paso en el historial de deshacer.
+    #
+    # Desde v1.3.0 los argumentos de cada paso pueden referenciar el
+    # resultado de un paso anterior con el placeholder {"$ref": N}
+    # (N = índice del paso, 0-based). Se sustituye por la referencia de
+    # entidad devuelta por ese paso ({type, id, ...}), lo que permite
+    # encadenar p. ej. draw_face -> push_pull({"$ref": 0}).
     # ------------------------------------------------------------------
 
     register('batch') do |args|
@@ -77,9 +83,10 @@ module SketchupMCP
           raise ArgumentError, "Comando desconocido en batch[#{idx}]: #{item['command']}"
         end
         begin
+          resolved = resolve_refs(item['args'] || {}, results, idx)
           results << {
             index: idx, command: item['command'], ok: true,
-            result: handler.call(item['args'] || {})
+            result: handler.call(resolved)
           }
         rescue StandardError => e
           raise ArgumentError,
@@ -87,6 +94,55 @@ module SketchupMCP
         end
       end
       { executed: results.length, results: results }
+    end
+
+    # Convierte claves symbol a string (los resultados internos usan
+    # symbols; los args llegan como strings desde el JSON).
+    def stringify_keys(obj)
+      case obj
+      when Hash
+        obj.each_with_object({}) { |(k, v), h| h[k.to_s] = stringify_keys(v) }
+      when Array
+        obj.map { |v| stringify_keys(v) }
+      else
+        obj
+      end
+    end
+
+    # Sustituye recursivamente {"$ref": N} por la referencia de entidad
+    # devuelta por el paso N del mismo batch.
+    def resolve_refs(obj, results, current_idx)
+      case obj
+      when Hash
+        if obj.key?('$ref') && obj.length == 1
+          ref = obj['$ref']
+          unless ref.is_a?(Integer) && ref >= 0
+            raise ArgumentError,
+                  "$ref inválido en batch[#{current_idx}]: #{ref.inspect} " \
+                  '(usa {"$ref": <índice 0-based de un paso anterior>)'
+          end
+          if ref >= current_idx
+            raise ArgumentError,
+                  "$ref #{ref} en batch[#{current_idx}] solo puede apuntar a pasos " \
+                  "anteriores (#{current_idx} resultados disponibles)"
+          end
+          res = results[ref][:result]
+          has_ref = res.is_a?(Hash) &&
+                    (res[:type] || res['type']) && (res[:id] || res['id'])
+          unless has_ref
+            raise ArgumentError,
+                  "batch[#{ref}] (#{results[ref][:command]}) no devolvió una " \
+                  'referencia de entidad usable por $ref'
+          end
+          stringify_keys(res)
+        else
+          obj.each_with_object({}) { |(k, v), h| h[k] = resolve_refs(v, results, current_idx) }
+        end
+      when Array
+        obj.map { |v| resolve_refs(v, results, current_idx) }
+      else
+        obj
+      end
     end
   end
 end

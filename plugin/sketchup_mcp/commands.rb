@@ -58,6 +58,18 @@ module SketchupMCP
       when 'definition'
         model.definitions.find { |d| d.entityID == entity_id['id'] } ||
           model.definitions.find { |d| d.name == entity_id['name'] }
+      when 'face', 'edge', 'text', 'dimension', 'section_plane', 'image'
+        # entidades simples: búsqueda por entityID + tipo en cualquier nivel
+        # (las devuelve entity_ref y, desde v1.3.0, los $ref de batch)
+        wanted = entity_id['type']
+        found = nil
+        walk_entities(model.entities) do |e|
+          if eid(e) == entity_id['id'] && entity_type_name(e) == wanted
+            found = e
+            break
+          end
+        end
+        found
       else
         raise ArgumentError, "Tipo de entidad desconocido: #{entity_id['type']}"
       end
@@ -283,3 +295,4 @@ require File.join(File.dirname(__FILE__), 'commands_geometry')
 require File.join(File.dirname(__FILE__), 'commands_scene')
 require File.join(File.dirname(__FILE__), 'commands_extras')
 require File.join(File.dirname(__FILE__), 'commands_v12')
+require File.join(File.dirname(__FILE__), 'commands_booleans')
