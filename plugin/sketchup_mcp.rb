@@ -10,7 +10,7 @@ require 'extensions.rb'
 module SketchupMCP
   PLUGIN_ROOT = File.dirname(__FILE__).freeze
   PLUGIN_NAME = 'SketchUp MCP'.freeze
-  VERSION = '1.5.0'.freeze
+  VERSION = '1.5.1'.freeze
 
   # ------------------------------------------------------------------
   # Información del desarrollador (se muestra en «Acerca de» y en el

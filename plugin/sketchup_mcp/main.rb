@@ -91,7 +91,10 @@ module SketchupMCP
   # ------------------------------------------------------------------
 
   # Construye el servidor HTTP con los ajustes guardados: puerto, token,
-  # interfaz y modo TLS (certificado autofirmado propio).
+  # interfaz y modo TLS (certificado autofirmado propio). v1.5.1: límites
+  # de clientes/lectura y validación de Host (anti DNS rebinding); las
+  # preferencias de seguridad fallan cerrado — solo un false booleano
+  # explícito desactiva la validación de Host; corrupto/ausente la mantiene.
   def self.build_http_server
     tls = load_setting('https', false) == true
     cert = load_setting('https_cert', '').to_s
@@ -102,7 +105,10 @@ module SketchupMCP
       bind: load_setting('http_bind', '0.0.0.0').to_s,
       tls: tls,
       cert_path: tls && !cert.empty? ? cert : nil,
-      key_path: tls && !key.empty? ? key : nil
+      key_path: tls && !key.empty? ? key : nil,
+      read_timeout: load_setting('http_read_timeout', HTTP_READ_TIMEOUT).to_f,
+      max_clients: load_setting('http_max_clients', HTTP_MAX_CLIENTS).to_i,
+      validate_host: load_setting('http_validate_host', true) != false
     )
   end
 

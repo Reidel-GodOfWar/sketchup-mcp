@@ -301,31 +301,51 @@ def update_scene(name: str) -> dict[str, Any]:
 
 
 @mcp.tool
-def new_model(template: str | None = None) -> dict[str, Any]:
+def new_model(template: str | None = None,
+               discard_changes: bool = False) -> dict[str, Any]:
     """Crea un modelo nuevo (opcionalmente desde una plantilla).
+
+    Si el modelo actual tiene cambios sin guardar, la llamada FALLA con un
+    error accionable en lugar de perderlos en silencio: guarda primero
+    (save_model / save_model_as) o repite con discard_changes=True para
+    confirmar el descarte (irreversible). Nunca abre diálogos en SketchUp.
 
     Args:
         template: Ruta a una plantilla .skp (opcional).
+        discard_changes: True para cerrar el modelo actual DESCARTANDO los
+            cambios sin guardar. Úsalo solo si el usuario lo ha confirmado.
     """
-    args: dict[str, Any] = {}
+    args: dict[str, Any] = {"discard_changes": discard_changes}
     if template:
         args["template"] = template
     return bridge.call("new_model", args)
 
 
 @mcp.tool
-def open_model(path: str) -> dict[str, Any]:
+def open_model(path: str, discard_changes: bool = False) -> dict[str, Any]:
     """Abre un archivo .skp (cierra el modelo actual).
+
+    Si el modelo actual tiene cambios sin guardar, la llamada FALLA con un
+    error accionable en lugar de perderlos al abrir el archivo: guarda
+    primero o repite con discard_changes=True para confirmar el descarte.
 
     Args:
         path: Ruta absoluta al archivo .skp.
+        discard_changes: True para descartar los cambios sin guardar del
+            modelo actual antes de abrir el nuevo.
     """
-    return bridge.call("open_model", {"path": path})
+    return bridge.call("open_model", {"path": path,
+                                       "discard_changes": discard_changes})
 
 
 @mcp.tool
 def save_model() -> dict[str, Any]:
-    """Guarda el modelo (si nunca se guardó, usa save_model_as)."""
+    """Guarda el modelo en su ruta actual.
+
+    Si el modelo nunca se ha guardado, falla con un error accionable
+    pidiendo save_model_as con una ruta explícita (nunca abre diálogos
+    de archivo desde el servidor: bloquearían SketchUp).
+    """
     return bridge.call("save_model")
 
 

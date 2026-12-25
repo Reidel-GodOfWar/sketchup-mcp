@@ -79,7 +79,7 @@ class TestBatchProgressTCP(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_progress_notifications_ordered(self):
         events = []
@@ -132,7 +132,7 @@ class TestHTTPTransport(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_health_endpoint_no_auth(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.http_port, timeout=5)
@@ -146,7 +146,7 @@ class TestHTTPTransport(unittest.TestCase):
 
     def test_command_roundtrip(self):
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.5.0")
+        self.assertEqual(versions["plugin"], "1.5.1")
         box = self.bridge.call("add_box", {"origin": [0, 0, 0], "width": 12,
                                            "depth": 12, "height": 12})
         self.assertEqual(box["type"], "face")
@@ -209,7 +209,7 @@ class TestHTTPTransport(unittest.TestCase):
         self.assertTrue(status["tcp"]["running"])
         self.assertTrue(status["http"]["running"])
         self.assertTrue(status["http_token_set"])
-        self.assertEqual(status["versions"]["plugin"], "1.5.0")
+        self.assertEqual(status["versions"]["plugin"], "1.5.1")
 
 
 class TestMultiModel(unittest.TestCase):
@@ -227,7 +227,7 @@ class TestMultiModel(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_list_models(self):
         info = self.bridge.call("list_models")
@@ -321,7 +321,7 @@ class TestBooleanMerge(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def solid_box(self, name, x0, y0, z0, x1, y1, z1):
         group = self.bridge.call("add_group", {"name": name})

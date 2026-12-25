@@ -72,7 +72,7 @@ class TestV120Arrays(unittest.TestCase):
 
     def setUp(self):
         # Cada test parte de un modelo limpio (los tests no comparten estado).
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_array_copy_linear(self):
         group = self.bridge.call("add_group", {"name": "Poste"})
@@ -149,7 +149,7 @@ class TestV120Selection(unittest.TestCase):
 
     def setUp(self):
         # Cada test parte de un modelo limpio (los tests no comparten estado).
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_select_by_type(self):
         self.bridge.call("draw_edge", {"start": [0, 0, 0], "end": [10, 0, 0]})

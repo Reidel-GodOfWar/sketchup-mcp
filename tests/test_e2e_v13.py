@@ -70,7 +70,7 @@ class TestBooleans(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     # -- helper: caja sólida como grupo de 6 caras con winding exterior --
     def solid_box(self, name, x0, y0, z0, x1, y1, z1):
@@ -207,7 +207,7 @@ class TestBooleans(unittest.TestCase):
         self.assertTrue(names["pong"])
         # get_versions debe reportar la versión del plugin con booleanas
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.5.0")
+        self.assertEqual(versions["plugin"], "1.5.1")
 
 
 class TestBatchRefs(unittest.TestCase):
@@ -224,7 +224,7 @@ class TestBatchRefs(unittest.TestCase):
         stop_mock(cls.proc)
 
     def setUp(self):
-        self.bridge.call("new_model")
+        self.bridge.call("new_model", {"discard_changes": True})
 
     def test_ref_chains_draw_and_pull(self):
         res = self.bridge.call("batch", {"commands": [

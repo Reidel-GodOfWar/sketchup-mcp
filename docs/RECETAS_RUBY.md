@@ -100,6 +100,14 @@ booleana (las herramientas `add_cylinder` del plugin aceptan `segments`).
 Restar dos sólidos que comparten una cara EXACTA coplanaria es el caso más
 degenerado del motor (la paridad de rayos puede empatar). Recetas:
 
+> **Nota v1.5.1:** si el resultado de una booleana sale no-manifold (p. ej.
+> unir dos sólidos que solo se tocan por una arista), la herramienta ahora
+> REVIERTE la operación y conserva los operandos en lugar de borrarlos
+> (`strict_validation` activada por defecto). Para aceptar ese resultado a
+> sabiendas, llama con `strict_validation: false` (se conservan además los
+> originales). Las recetas de esta sección siguen siendo la mejor opción
+> cuando quieres un resultado limpio y manifold.
+
 - **Solapa un pelo la herramienta**: mueve la herramienta 0,01 in (0,25 mm)
   hacia dentro del target antes de restar — el resultado es idéntico a la
   vista y el motor trabaja en caso genérico:

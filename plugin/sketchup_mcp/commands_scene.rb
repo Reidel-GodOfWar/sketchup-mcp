@@ -321,9 +321,32 @@ module SketchupMCP
     # Archivos: nuevo / abrir / guardar / exportar / importar
     # ------------------------------------------------------------------
 
+    # v1.5.1: política de documentos modificados. La detección anterior
+    # (modified? && !path.empty?) ignoraba los documentos nuevos que nunca
+    # se guardaron (sin ruta) — justo los que más se pierden. Ahora basta
+    # model.modified?: cubre ambos casos y cierra con force=true sin
+    # diálogos bloqueantes (la política de close_model v1.4).
+    def unsaved_changes?(model)
+      model.respond_to?(:modified?) ? model.modified? == true : false
+    end
+
+    # Mensaje accionable común: el cliente puede guardar o descartar a
+    # sabiendas, pero NUNCA se descarta en silencio (v1.5.1).
+    def refuse_if_unsaved!(model, action, args)
+      return false unless unsaved_changes?(model)
+      return true if args['discard_changes'] == true
+      raise ArgumentError,
+            "El modelo actual '#{model.title}' tiene cambios sin guardar y se " \
+            "perderían al #{action}. Guárdalo primero (save_model si ya tiene " \
+            'ruta, save_model_as con path si no) o repite con discard_changes=true ' \
+            'para confirmar el DESCARTE. El plugin no abre diálogos de ' \
+            'confirmación desde el servidor MCP (bloquearían SketchUp).'
+    end
+
     register('new_model') do |args|
       model = Sketchup.active_model
-      unsaved = model.modified? && !model.path.empty?
+      unsaved = unsaved_changes?(model)
+      refuse_if_unsaved!(model, 'crear un modelo nuevo', args)
       Sketchup.template = args['template'] if args['template']
       model.close(true) # cierra el actual y deja un modelo nuevo sin título
       fresh = Sketchup.active_model
@@ -332,30 +355,39 @@ module SketchupMCP
         title: fresh.title,
         path: fresh.path,
         template_set: !args['template'].nil?,
-        had_unsaved_changes: unsaved
+        had_unsaved_changes: unsaved,
+        discarded_changes: unsaved
       }
     end
 
     register('open_model') do |args|
       require_args(args, 'path')
       raise ArgumentError, "El archivo no existe: #{args['path']}" unless File.exist?(args['path'])
-      # Sketchup.open_file cierra el modelo actual sin confirmación dentro
-      # de una operación; se avisa al cliente si hay cambios sin guardar.
       model = Sketchup.active_model
-      unsaved = model.modified? && !model.path.empty?
+      unsaved = unsaved_changes?(model)
+      # Sketchup.open_file cierra el modelo actual sin confirmación; desde
+      # v1.5.1 se exige discard_changes explícito si hay cambios sin guardar.
+      refuse_if_unsaved!(model, "abrir '#{args['path']}'", args)
       opened = Sketchup.open_file(args['path'])
-      { opened: !opened.nil?, path: args['path'], had_unsaved_changes: unsaved }
+      { opened: !opened.nil?, path: args['path'],
+        had_unsaved_changes: unsaved, discarded_changes: unsaved }
     end
 
     register('save_model') do |_args|
       model = Sketchup.active_model
       if model.path.empty?
-        path = UI.savepanel('Guardar modelo', Dir.home, 'modelo.skp')
-        return { saved: false, reason: 'Cancelado por el usuario' } if path.nil?
-        model.save_as(path)
-      else
-        model.save
+        # v1.5.1: nunca abrir UI.savepanel desde el servidor — un panel modal
+        # bloquearía el hilo principal con SketchUp a la espera de un usuario
+        # que quizá no está delante (el mismo interbloqueo del ping de v1.5,
+        # corregido allí, se reproduciría aquí en llamadas remotas).
+        raise ArgumentError,
+              'Este modelo nunca se ha guardado y no tiene ruta asignada. ' \
+              'Usa save_model_as con un path explícito (p. ej. ' \
+              "C:\\Users\\tu_usuario\\Documentos\\proyecto.skp en Windows o " \
+              '/home/usuario/proyecto.skp en macOS/Linux); save_model no abre ' \
+              'diálogos de archivo desde el servidor MCP'
       end
+      model.save
       { saved: true, path: model.path }
     end
 

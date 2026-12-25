@@ -884,12 +884,17 @@ $defaults[['sketchup_mcp', 'port']] = $mock_port
 # — arranca también el servidor HTTP con token (tests E2E del transporte).
 # Opcional v1.5: ... PUERTO_HTTP TOKEN_HTTP CERT KEY — además activa TLS
 # (HTTPS) en el servidor HTTP con ese certificado/clave (tests E2E de TLS).
+# Opcional v1.5.1: ... PUERTO_HTTP TOKEN_HTTP --limits TIMEOUT CLIENTES —
+# ajusta los límites del servidor HTTP (hardening) con valores pequeños.
 if ARGV[1] && ARGV[2]
   $defaults[['sketchup_mcp', 'http_enabled']] = true
   $defaults[['sketchup_mcp', 'http_port']] = ARGV[1].to_i
   $defaults[['sketchup_mcp', 'http_token']] = ARGV[2]
   $defaults[['sketchup_mcp', 'http_bind']] = '127.0.0.1'
-  if ARGV[3] && ARGV[4]
+  if ARGV[3].to_s == '--limits' && ARGV[4] && ARGV[5]
+    $defaults[['sketchup_mcp', 'http_read_timeout']] = ARGV[4].to_f
+    $defaults[['sketchup_mcp', 'http_max_clients']] = ARGV[5].to_i
+  elsif ARGV[3] && ARGV[4]
     $defaults[['sketchup_mcp', 'https']] = true
     $defaults[['sketchup_mcp', 'https_cert']] = ARGV[3]
     $defaults[['sketchup_mcp', 'https_key']] = ARGV[4]

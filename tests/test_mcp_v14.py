@@ -158,7 +158,7 @@ class TestMCPV14(unittest.TestCase):
         result = self.call_tool("get_server_status", {})
         data = json.loads(self.tool_text(result))
         self.assertTrue(data["tcp"]["running"])
-        self.assertEqual(data["versions"]["plugin"], "1.5.0")
+        self.assertEqual(data["versions"]["plugin"], "1.5.1")
         self.assertFalse(data["http"]["running"])  # mock sin HTTP
 
     def test_04_get_bridge_status(self):

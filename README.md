@@ -16,7 +16,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 
 - **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos con estilo (color, fuente, negrita).
 - **Extrusión y edición**: push/pull, offset, mover, rotar, escalar, reflejar, borrar.
-- **Operaciones booleanas**: `boolean_union`, `boolean_subtract` e `boolean_intersect` entre sólidos (motor CSG propio en Ruby puro, porque la Ruby API no expone los Solid Tools): huecos de puertas y ventanas, cavidades, fusiones y cortes — como los Solid Tools nativos, con un solo paso de deshacer. Desde v1.4 el resultado se **limpia automáticamente**: las caras coplanarias troceadas por los cortes se re-fusionan (una tapa con agujero circular queda en UNA cara, no en decenas de gajos) y el motor soporta caras curvas de alta densidad (cilindros de 96+ segmentos) con aceleración por cajas envolventes.
+- **Operaciones booleanas**: `boolean_union`, `boolean_subtract` e `boolean_intersect` entre sólidos (motor CSG propio en Ruby puro, porque la Ruby API no expone los Solid Tools): huecos de puertas y ventanas, cavidades, fusiones y cortes — como los Solid Tools nativos, con un solo paso de deshacer. Desde v1.5.1 el resultado se **valida antes de borrar los originales** (manifold/volumen): si no supera la validación, la operación entera se revierte y los operandos quedan intactos (`strict_validation=false` lo acepta conservando también los originales). Desde v1.4 el resultado se **limpia automáticamente**: las caras coplanarias troceadas por los cortes se re-fusionan (una tapa con agujero circular queda en UNA cara, no en decenas de gajos) y el motor soporta caras curvas de alta densidad (cilindros de 96+ segmentos) con aceleración por cajas envolventes.
 - **Plantillas paramétricas**: `build_from_template` construye piezas completas de una vez (casa con puerta y ventanas, edificio, mesa, silla, escalera, valla, estantería, marco) con parámetros en metros y validación que guía a la IA; `list_templates` descubre el catálogo.
 - **Matrices de copias**: `array_copy` lineal y `array_copy_radial` radial — columnas, vallas, escaleras o pilares alrededor de una mesa en un solo paso.
 - **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades, selección masiva por tipo, capa o caja 3D.
@@ -55,7 +55,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 | `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 87 comandos, panel de estado |
 | `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 90 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 211 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.5.0) y 50 en Ruby puro (motor booleano + panel/cancelación/TLS) |
+| `tests/` | Mock de SketchUp en Ruby + 234 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.5.1; la suite v1.5.1 cubre ciclo de vida de documentos, validación de booleanas y hardening HTTP) y 50 en Ruby puro (motor booleano + panel/cancelación/TLS) |
 | `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)

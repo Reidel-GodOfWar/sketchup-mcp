@@ -21,6 +21,19 @@
 # años, SAN con hostname + IPs locales). El cliente Python conecta con
 # https:// (verificar contra el .crt copiado, o modo LAN de confianza).
 #
+# v1.5.1: LÍMITES Y TIMEOUTS DE LECTURA (endurecimiento del servidor):
+#   - máximo de clientes simultáneos (HTTP_MAX_CLIENTS): la conexión que
+#     excede el límite se cierra de inmediato, sin crear hilos infinitos;
+#   - timeout de lectura (HTTP_READ_TIMEOUT, IO#timeout desde Ruby 3.2,
+#     presente en SketchUp 2024+): un cliente lento o inactivo (slowloris,
+#     keep-alive abandonado) no retiene un hilo indefinidamente;
+#   - máximo de cabeceras por petición y de peticiones por conexión;
+#   - rechazo explícito de Transfer-Encoding (solo Content-Length);
+#   - validación de la cabecera Host contra nombres locales permitidos
+#     como protección frente a DNS rebinding (configurable con
+#     http_validate_host; una preferencia corrupta no desactiva la
+#     validación: solo el booleano false explícito lo hace).
+#
 # Los comandos NO se ejecutan aquí: se encolan en Server.queue y los ejecuta
 # el poller del hilo principal de SketchUp (la API Ruby no es thread-safe).
 # Sin token configurado el servidor no arranca (no hay acceso remoto sin
@@ -36,6 +49,11 @@ module SketchupMCP
   HTTP_COMMAND_TIMEOUT = 300.0   # s: los batches largos tardan
   HTTP_MAX_BODY = 10 * 1024 * 1024 # 10 MB, igual que el líneal del TCP
   HTTP_MAX_HEADER_LINE = 16 * 1024
+  # v1.5.1: límites de conexión/lectura (ver cabecera del archivo).
+  HTTP_MAX_CLIENTS = 8            # clientes HTTP simultáneos
+  HTTP_READ_TIMEOUT = 15.0        # s por lectura de línea/cabecera/inactividad
+  HTTP_MAX_HEADERS = 64           # cabeceras por petición
+  HTTP_MAX_REQUESTS_PER_CONN = 200 # peticiones por conexión keep-alive
 
   # Adaptador de respuestas: encola líneas JSON que el hilo de la conexión
   # HTTP escribe como chunks. close() marca el fin de la respuesta con un
@@ -67,13 +85,20 @@ module SketchupMCP
     attr_reader :port, :bind, :token
 
     def initialize(port: DEFAULT_HTTP_PORT, token: '', bind: '0.0.0.0',
-                   tls: false, cert_path: nil, key_path: nil)
+                   tls: false, cert_path: nil, key_path: nil,
+                   read_timeout: HTTP_READ_TIMEOUT, max_clients: HTTP_MAX_CLIENTS,
+                   validate_host: true)
       @port = port
       @token = token.to_s
       @bind = bind
       @tls = tls == true
       @cert_path = cert_path
       @key_path = key_path
+      # v1.5.1: configuración de límites; main.rb los lee de preferencias.
+      @read_timeout = read_timeout.to_f.positive? ? read_timeout.to_f : HTTP_READ_TIMEOUT
+      @max_clients = max_clients.to_i.positive? ? max_clients.to_i : HTTP_MAX_CLIENTS
+      @validate_host = validate_host != false # corrupto/ausente → valida
+      @allowed_hosts = nil
       @server = nil
       @ssl_context = nil
       @threads = []
@@ -239,7 +264,15 @@ module SketchupMCP
         scheme: scheme,
         token_set: !@token.empty?,
         clients: @mutex.synchronize { @threads.length },
-        uptime: @started_at ? (Time.now.to_f - @started_at).round(1) : nil
+        uptime: @started_at ? (Time.now.to_f - @started_at).round(1) : nil,
+        # v1.5.1: límites vigentes, para diagnóstico y tests
+        limits: {
+          max_clients: @max_clients,
+          read_timeout: @read_timeout,
+          max_headers: HTTP_MAX_HEADERS,
+          max_requests_per_connection: HTTP_MAX_REQUESTS_PER_CONN,
+          validate_host: @validate_host
+        }
       }
     end
 
@@ -251,6 +284,18 @@ module SketchupMCP
           client = @server.accept
         rescue StandardError
           break
+        end
+        # v1.5.1: límite de clientes simultáneos — cerrar en exceso sin
+        # consumir hilos ni responder (el cliente ve EOF/reinicio).
+        if active_clients >= @max_clients
+          begin
+            client.close
+          rescue StandardError
+            nil
+          end
+          SketchupMCP.event_log.push(:warn,
+            "HTTP: conexión rechazada (límite de #{@max_clients} clientes)")
+          next
         end
         if @ssl_context
           Thread.new(client) do |raw|
@@ -275,8 +320,20 @@ module SketchupMCP
       nil
     end
 
+    # Conexiones activas registradas ahora mismo.
+    def active_clients
+      @mutex.synchronize { @threads.length }
+    end
+
     # Registra el hilo de una conexión aceptada y la atiende.
     def serve_client(sock)
+      # v1.5.1: timeout de lectura — IO#timeout existe desde Ruby 3.2 (el
+      # Ruby integrado de SketchUp 2024+ lo trae). Conexiones lentas o
+      # keep-alive abandonadas se cierran al agotar el tiempo; si el Ruby
+      # no soporta IO#timeout, se degrada sin romper (mismo comportamiento
+      # que v1.5). IO::TimeoutError cae en los rescue existentes de
+      # read_request → EOF → conexión cerrada.
+      sock.timeout = @read_timeout if sock.respond_to?(:timeout=)
       t = Thread.current
       @mutex.synchronize { @threads << t }
       begin
@@ -296,6 +353,7 @@ module SketchupMCP
     # ------------------------------------------------------------------
 
     def handle_connection(sock)
+      served = 0
       loop do
         req = read_request(sock)
         return if req.nil?        # EOF: el cliente cerró
@@ -303,7 +361,9 @@ module SketchupMCP
 
         method, target, headers, body = req
         keep = route(sock, method, target, headers, body)
-        break unless keep
+        served += 1
+        # v1.5.1: techo de peticiones por conexión keep-alive.
+        break unless keep && served < HTTP_MAX_REQUESTS_PER_CONN
       end
     ensure
       begin
@@ -330,6 +390,7 @@ module SketchupMCP
       target = parts[1]
 
       headers = {}
+      count = 0
       while (h = begin
         sock.gets("\n")
       rescue StandardError
@@ -338,6 +399,10 @@ module SketchupMCP
         h = h.strip
         break if h.empty?
         return :error if h.length > HTTP_MAX_HEADER_LINE
+        # v1.5.1: techo de cabeceras por petición (antes solo se limitaba el
+        # tamaño de línea; miles de cabeceras pequeñas crecían sin tope).
+        count += 1
+        return :error if count > HTTP_MAX_HEADERS
         k, v = h.split(':', 2)
         headers[k.to_s.downcase.strip] = v.to_s.strip if v
       end
@@ -364,6 +429,33 @@ module SketchupMCP
 
     def route(sock, method, target, headers, body)
       path = target.to_s.split('?').first
+
+      # v1.5.1: framing no soportado explícito. Solo se acepta
+      # Content-Length; un cuerpo chunked no se procesa a medias.
+      if headers.key?('transfer-encoding')
+        respond_json(sock, 400, {
+          ok: false,
+          error: 'Transfer-Encoding no soportado: envía el cuerpo completo ' \
+                 'con Content-Length (máximo 10 MB)'
+        })
+        return false
+      end
+
+      # v1.5.1: anti DNS rebinding. El Host debe ser un nombre local válido
+      # (hostname, localhost o una IP de esta máquina): una web remota que
+      # resuelva a 127.0.0.1 no puede hablar con el plugin porque su Host no
+      # es local. Se aplica a TODAS las rutas, incluida /health.
+      unless host_allowed?(headers)
+        respond_json(sock, 403, {
+          ok: false,
+          error: "Host no permitido: #{headers['host'].to_s}. Conéctate con el " \
+                 'hostname del equipo con SketchUp o con su IP (localhost, ' \
+                 '127.0.0.1 o la IP de la LAN). Si usas un proxy o túnel propio, ' \
+                 'puedes desactivar la comprobación con la preferencia ' \
+                 "http_validate_host=false — bajo tu responsabilidad"
+        })
+        return false
+      end
 
       if path == '/health'
         respond_json(sock, 200, {
@@ -493,8 +585,54 @@ module SketchupMCP
     end
 
     # ------------------------------------------------------------------
-    # Autenticación y utilidades
+    # Host permitido (v1.5.1)
     # ------------------------------------------------------------------
+
+    # Nombres/hosts permitidos para la cabecera Host: hostname real,
+    # localhost y todas las IPs de esta máquina (más el bind explícito si
+    # no es 0.0.0.0). Se calculan una vez y se cachean.
+    def allowed_hosts
+      return @allowed_hosts if @allowed_hosts
+      hosts = ['localhost', '127.0.0.1', '::1']
+      begin
+        hn = Socket.gethostname.to_s
+        hosts << hn unless hn.empty?
+      rescue StandardError
+        nil
+      end
+      begin
+        Socket.ip_address_list.each { |a| hosts << a.ip_address.to_s }
+      rescue StandardError
+        nil
+      end
+      hosts << @bind if @bind && @bind != '0.0.0.0'
+      @allowed_hosts = hosts.map { |h| normalize_host(h) }.compact.uniq
+      @allowed_hosts
+    end
+
+    # Quita el puerto manteniendo intacta una IPv6 cruda:
+    # "127.0.0.1:9872" → "127.0.0.1"; "[::1]:9872" → "::1"; "::1" → "::1".
+    def normalize_host(host)
+      h = host.to_s.strip.downcase
+      return '' if h.empty?
+      if h.start_with?('[')
+        close = h.index(']')
+        return close ? h[1...close] : h[1..-1]
+      end
+      # "host:puerto" tiene exactamente UN dos-puntos; una IPv6 sin corchetes
+      # tiene varios y se devuelve tal cual.
+      return h.split(':', 2).first if h.count(':') == 1
+      h
+    end
+
+    # ¿La petición viene con un Host local? HTTP/1.1 exige cabecera Host:
+    # ausente → rechazada. Desactivable solo con false booleano explícito.
+    def host_allowed?(headers)
+      return true unless @validate_host
+      host = normalize_host(headers['host'])
+      return false if host.empty?
+      allowed_hosts.include?(host)
+    end
 
     # Comparación por digest SHA-256 (evita comparaciones de texto plano y
     # sirve de comparación ~constante en tiempo para el token).

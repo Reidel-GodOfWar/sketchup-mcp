@@ -110,9 +110,9 @@ puntos son `[x, y, z]` o `{x, y, z}`.
 
 | Herramienta | Descripción |
 | --- | --- |
-| `new_model(template?)` | Modelo nuevo |
-| `open_model(path)` | Abrir .skp |
-| `save_model()` | Guardar |
+| `new_model(template?, discard_changes?)` | Modelo nuevo (protege cambios sin guardar; `discard_changes=true` los descarta de forma explícita) |
+| `open_model(path, discard_changes?)` | Abrir .skp (protege cambios sin guardar del modelo actual; `discard_changes=true` los descarta) |
+| `save_model()` | Guardar en la ruta actual (sin ruta: error accionable que pide `save_model_as`; nunca abre diálogos) |
 | `save_model_as(path)` | Guardar como |
 | `export_model(path)` | Exportar (.dae, .dwg, .dxf, .ifc, .obj, .stl, .wrl, .x3d, .fbx, .3ds...) |
 | `import_file(path)` | Importar (.skp, .dwg, .obj, .stl, imágenes...) |
@@ -214,9 +214,9 @@ listan correctamente.
 
 | Herramienta | Descripción |
 | --- | --- |
-| `boolean_union(entity_a, entity_b, keep_originals?, result_name?, merge_faces?)` | Une dos sólidos (como los Solid Tools) |
-| `boolean_subtract(target, tool, keep_originals?, result_name?, merge_faces?)` | Resta `tool` de `target`: huecos, ventanas, cavidades |
-| `boolean_intersect(entity_a, entity_b, keep_originals?, result_name?, merge_faces?)` | Solo la parte común a ambos sólidos |
+| `boolean_union(entity_a, entity_b, keep_originals?, result_name?, merge_faces?, strict_validation?)` | Une dos sólidos (como los Solid Tools). v1.5.1: valida el resultado antes de borrar los originales |
+| `boolean_subtract(target, tool, keep_originals?, result_name?, merge_faces?, strict_validation?)` | Resta `tool` de `target`: huecos, ventanas, cavidades. v1.5.1: validación antes de borrar originales |
+| `boolean_intersect(entity_a, entity_b, keep_originals?, result_name?, merge_faces?, strict_validation?)` | Solo la parte común a ambos sólidos (disjuntos: resultado vacío y originales intactos) |
 
 Ambos sólidos deben ser grupos/componentes cerrados (manifold). El
 resultado es un grupo nuevo; por defecto los originales se borran (como
@@ -323,3 +323,23 @@ Protocolo (para clientes sin MCP): línea `{"cancel": <id>}` por TCP o
 Nota: los `bounds` y medidas devueltos por SketchUp siempre están en
 **pulgadas** (unidad interna); la IA debe convertirlas de vuelta si el
 usuario trabaja en metros (`× 25.4 / 1000`).
+
+## v1.5.1 — Integridad y correcciones críticas
+
+Contratos con cambios ADITIVOS (campos nuevos, sin renombrar nada):
+
+- `new_model` / `open_model`: nuevo parámetro `discard_changes` (bool, por
+  defecto `false`). Sobre un documento con cambios sin guardar, fallan con
+  error accionable; con `discard_changes=true` confirman el descarte. La
+  detección cubre también modelos sin ruta guardada.
+- `save_model`: sin ruta guardada devuelve error accionable (nunca abre
+  diálogos desde el servidor).
+- `boolean_*`: nuevo parámetro `strict_validation` (bool, por defecto
+  `true`) y campos de respuesta `validated`, `validation_errors` y
+  `originals_preserved`. Con la validación activada, un resultado no
+  manifold o degenerado revierte la operación completa y conserva los
+  operandos.
+- Servidor HTTP: límites de clientes/lectura/cabeceras, rechazo de
+  `Transfer-Encoding` y validación de `Host` (403 si es un host ajeno;
+  configurable con la preferencia `http_validate_host=false`).
+  `get_server_status` expone los límites en `http.limits`.

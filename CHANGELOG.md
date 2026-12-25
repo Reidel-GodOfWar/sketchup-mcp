@@ -4,6 +4,87 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.5.1] — 2026-12-26
+
+Integridad y correcciones críticas (Fase 0 del ROADMAP reanclado): sin
+pérdida de trabajo por el ciclo de vida de documentos, booleanas que
+conservan los operandos hasta validar el resultado y servidor HTTP con
+límites de conexión/lectura y validación de Host. 23 tests E2E nuevos
+(211 → 234 Python; Ruby: 50, sin cambios). Documentación: nuevo
+`AGENTS.md` (instrucciones para agentes de IA) y `ROADMAP.md` revisión
+2.0.0 reanclado a esta línea base.
+
+### Corregido
+
+- **`new_model`/`open_model` ya no descartan cambios sin guardar en
+  silencio.** v1.5.0 cerraba el documento modificado y solo lo avisaba
+  DESPUÉS (en `had_unsaved_changes`); además, la detección
+  `modified? && !path.empty?` ignoraba los documentos NUEVOS que nunca
+  se guardaron (sin ruta), justo los más fáciles de perder. Ahora ambos
+  comandos fallan con un error accionable (guardar primero o repetir con
+  `discard_changes=true`) y cubren también los modelos sin ruta. La
+  respuesta conserva `had_unsaved_changes` y añade `discarded_changes`.
+- **`save_model` sin ruta guardada nunca abre `UI.savepanel`.** Un panel
+  modal invocado desde una llamada remota bloquearía el hilo principal
+  con SketchUp a la espera de un usuario que quizá no está delante (el
+  mismo interbloqueo del ping de menú corregido en v1.5). Ahora falla
+  con un error accionable que pide `save_model_as` con un path explícito.
+- **Las booleanas validan el resultado antes de borrar los originales**
+  (`strict_validation`, activado por defecto): manifold, volumen no
+  degenerado y reconstrucción sin caras omitidas. Antes, la unión de dos
+  sólidos que solo se tocan por una arista dejaba un resultado no-manifold
+  y BORRABA los operandos. Ahora: si la validación falla, la operación
+  entera se revierte (`abort_operation`) y los operandos quedan intactos;
+  con `strict_validation=false` el resultado se acepta conservando
+  también los originales, y todo queda reportado en la respuesta.
+  Campos aditivos: `validated`, `validation_errors`, `originals_preserved`
+  (los anteriores no cambian). El caso vacío (intersección disjunta)
+  reporta `originals_preserved=true`.
+
+### Añadido
+
+- **Límites y timeouts de lectura del servidor HTTP (endurecimiento)**:
+  máximo de clientes simultáneos (8 por defecto; la conexión en exceso se
+  cierra de inmediato), timeout de lectura por conexión (15 s por defecto
+  vía `IO#timeout`, Ruby 3.2+; las conexiones lentas o keep-alive
+  abandonadas ya no retienen un hilo — anti slowloris), techo de
+  cabeceras por petición (64) y de peticiones por conexión keep-alive
+  (200), y rechazo explícito de `Transfer-Encoding` (400; solo se acepta
+  `Content-Length`).
+- **Validación de `Host` (anti DNS rebinding)**: la cabecera `Host` debe
+  ser un nombre local (hostname del equipo, localhost o una IP propia) en
+  TODAS las rutas, incluida `/health`; si no, 403 con explicación. Una web
+  remota que resuelva a 127.0.0.1 no puede hablar con el plugin. La
+  comprobación falla cerrado (preferencia corrupta no la desactiva) y es
+  configurable con la preferencia `http_validate_host=false` para quien
+  use un proxy propio.
+- `get_server_status`/panel: el estado del servidor HTTP expone los
+  límites vigentes (`limits`: `max_clients`, `read_timeout`,
+  `max_headers`, `max_requests_per_connection`, `validate_host`).
+- Documentación de agente: **`AGENTS.md`** (reglas obligatorias para
+  agentes de IA/desarrollo, en español) y **`ROADMAP.md` 2.0.0**: hoja de
+  ruta reanclada a v1.5.0 real, fases renumeradas (v1.5.1 integridad →
+  v1.6.0 Security Foundation → v1.7.0 Measurement Engine → v1.8.0 QTO →
+  v1.9.0 Advanced Modeling → v1.10.0 Professional Workflow) y deuda
+  técnica validada con evidencia de archivo.
+
+### Compatibilidad (leer antes de actualizar scripts)
+
+- `new_model`/`open_model` sobre un documento MODIFICADO pasan de
+  "descartar y avisar después" a "rechazar con error accionable" salvo
+  `discard_changes=true`. Este es el comportamiento seguro solicitado en
+  el ROADMAP; los flujos que dependieran del descarte silencioso deben
+  añadir `discard_changes=true` (así se hizo en las suites de prueba).
+- Las booleanas que produjeran resultados no-manifold (p. ej. sólidos
+  tangentes por arista) antes borraban los operandos; ahora se revierten
+  por defecto. `strict_validation=false` recupera el resultado conservando
+  además los originales.
+- `save_model` sin ruta guardada ahora devuelve error (antes: panel modal
+  en el equipo con SketchUp, o "éxito" ficticio en el mock).
+- Todo lo demás es aditivo: mismos nombres de herramientas, mismos
+  argumentos anteriores y mismas respuestas previas (campos nuevos solo
+  se añaden).
+
 ## [1.5.0] — 2026-12-25
 
 El roadmap abierto de experiencia y seguridad: panel de estado, cancelación

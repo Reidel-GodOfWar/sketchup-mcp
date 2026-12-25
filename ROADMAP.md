@@ -71,6 +71,21 @@ La evolución se apoyará en cuatro pilares:
 
 Resumen condensado; el detalle completo vive en `CHANGELOG.md`.
 
+### v1.5.1 (2026-12-26) — integridad y correcciones críticas (Fase 0)
+
+Ciclo de vida de documentos sin pérdida de trabajo: `new_model`/
+`open_model` rechazan descartar cambios sin guardar salvo
+`discard_changes=true` (y detectan también los modelos SIN ruta guardada,
+regresión corregida); `save_model` sin ruta nunca abre diálogos (error
+accionable pidiendo `save_model_as`). Booleanas: `strict_validation`
+activado por defecto — manifold/volumen verificados antes de borrar los
+operandos; si falla, abort atómico y operandos intactos; campos aditivos
+`validated`/`validation_errors`/`originals_preserved`. Hardening HTTP:
+máximo de clientes simultáneos, timeout de lectura (IO#timeout,
+anti-slowloris), techo de cabeceras y de peticiones por conexión, rechazo
+de `Transfer-Encoding` y validación de `Host` (anti DNS rebinding, falla
+cerrado, configurable). 23 tests E2E nuevos (211 → 234 Python).
+
 ### v1.5.0 (2026-12-25) — panel de estado, cancelación cooperativa, HTTPS
 
 Panel de estado (HtmlDialog con log de eventos en vivo, botón Cancelar,
@@ -124,7 +139,7 @@ Actions.
 - HTTPS/TLS autofirmado opcional para el transporte LAN; token SHA-256 obligatorio.
 - Multi-modelo con limitaciones documentadas; `close_model` protege cambios sin guardar.
 - `execute_ruby` (eval directo, documentado como "poder total, usar con cuidado").
-- Pruebas: **211 Python + 50 Ruby** (CI: unittest + Ruby puro + empaquetado RBZ + sintaxis).
+- Pruebas: **234 Python + 50 Ruby** (CI: unittest + Ruby puro + empaquetado RBZ + sintaxis).
 
 ### 3.1. Deuda técnica priorizada (validada contra el código e31b814)
 
@@ -138,9 +153,9 @@ validación contra la v1.5.0 real, con evidencia de archivo y fase objetivo:
 | 3 | HTTP LAN con Bearer sobre HTTP plano | Token obligatorio (no arranca sin él) y TLS autofirmado opcional desde v1.5; sin TLS sigue siendo observable/alterable | Parcial | v1.6.0 |
 | 4 | Sin política central de permisos | No existe sistema de permisos por cliente/comando; la autorización no se evalúa en Ruby | Abierto | v1.6.0 |
 | 5 | Sin auditoría estructurada | `SketchupMCP.event_log` (200 eventos, solo memoria, sin integridad ni rotación persistente) | Parcial | v1.6.0 |
-| 6 | Límites insuficientes del servidor HTTP | Existen: body 10 MB, línea de cabecera 16 KB, timeout de comando 300 s. Faltan: límite de clientes simultáneos, timeout de lectura de línea/cabeceras, límite de número de cabeceras, validación de `Host` (anti DNS rebinding), rechazo explícito de Transfer-Encoding | Parcial | **v1.5.1** |
-| 7 | Ciclo de vida de documentos sin política de guardado | `close_model` protege cambios sin guardar (v1.4). PERO: `new_model`/`open_model` descartan cambios sin guardar sin confirmación previa; la detección `modified? && !path.empty?` no cubre documentos sin ruta guardada; `save_model` sin ruta abre un `UI.savepanel` (diálogo bloqueante en el hilo principal) | Parcial | **v1.5.1** |
-| 8 | Booleanas sin preservar operandos hasta validar | `commands_booleans.rb`: los originales se borran tras reconstruir, aunque el resultado sea no-manifold o degenerado (`keep_originals` es opcional, no política por defecto) | Abierto | **v1.5.1** |
+| 6 | Límites insuficientes del servidor HTTP | Existen: body 10 MB, línea de cabecera 16 KB, timeout de comando 300 s. Faltan: límite de clientes simultáneos, timeout de lectura de línea/cabeceras, límite de número de cabeceras, validación de `Host` (anti DNS rebinding), rechazo explícito de Transfer-Encoding | **Resuelto en v1.5.1** | — |
+| 7 | Ciclo de vida de documentos sin política de guardado | `close_model` protege cambios sin guardar (v1.4). PERO: `new_model`/`open_model` descartan cambios sin guardar sin confirmación previa; la detección `modified? && !path.empty?` no cubre documentos sin ruta guardada; `save_model` sin ruta abre un `UI.savepanel` (diálogo bloqueante en el hilo principal) | **Resuelto en v1.5.1** | — |
+| 8 | Booleanas sin preservar operandos hasta validar | `commands_booleans.rb`: los originales se borran tras reconstruir, aunque el resultado sea no-manifold o degenerado (`keep_originals` es opcional, no política por defecto) | **Resuelto en v1.5.1** | — |
 | 9 | Dependencia Python con límite inferior abierto | `requirements.txt`/`pyproject.toml`: `fastmcp>=2.0.0`, sin lockfile ni auditoría automática | Abierto | v1.6.0 |
 | 10 | Sin motor de mediciones / Quantity Takeoff | No existe módulo de mediciones ni reglas de cantidades | Abierto | v1.7.0+ |
 | 11 | Cifras de documentación desincronizadas | Verificado en esta revisión: 90 herramientas MCP, 87 comandos Ruby, 211+50 tests. Mantener el conteo automático/verificado en cada release | Verificado (proceso continuo) | — |
@@ -163,7 +178,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 
 | Versión | Nombre | Objetivo principal | Estado |
 |---|---|---|---|
-| 1.5.1 | Integrity & Safety Fixes | Documentos sin pérdida de datos, booleanas seguras, límites del servidor HTTP | **En curso** |
+| 1.5.1 | Integrity & Safety Fixes | Documentos sin pérdida de datos, booleanas seguras, límites del servidor HTTP | **Hecho** (2026-12-26) |
 | 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | Planificada |
 | 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | Planificada |
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | Planificada |
@@ -236,13 +251,17 @@ Completar el hardening del servidor HTTP (los límites de body/línea ya existen
 - Verificar que el RBZ contiene exactamente los archivos requeridos.
 - Documentar los cambios de comportamiento (protecciones de documentos, validación de booleanas) en CHANGELOG y `docs/HERRAMIENTAS.md`.
 
-### Criterios de aceptación de v1.5.1
+### Criterios de aceptación de v1.5.1 — VERIFICADOS (2026-12-26)
 
-- No se pierde un documento modificado por una operación de ciclo de vida sin una autorización explícita del cliente.
-- Ninguna booleana destructiva elimina operandos si el resultado falla la validación exigida.
-- El servidor HTTP rechaza o cierra conexiones lentas, excesivas o con `Host` ajeno.
-- Las operaciones existentes principales conservan sus contratos (campos aditivos) y superan la regresión.
-- El paquete se construye y la suite completa (Python + Ruby) pasa en CI.
+- No se pierde un documento modificado por una operación de ciclo de vida sin autorización explícita del cliente — **OK**: `new_model`/`open_model` fallan con error accionable salvo `discard_changes=true` (tests `TestDocumentLifecycle`, incluida la regresión del modelo sin ruta).
+- Ninguna booleana destructiva elimina operandos si el resultado falla la validación exigida — **OK**: unión tangente por arista revierte todo y conserva operandos (tests `TestBooleanValidation`, con escape `strict_validation=false` documentado).
+- El servidor HTTP rechaza o cierra conexiones lentas, excesivas o con `Host` ajeno — **OK**: tests `TestHttpHardening` (slowloris, exceso de cabeceras, límite de clientes, `Host` ausente/ajeno, `Transfer-Encoding`).
+- Las operaciones existentes conservan sus contratos (campos aditivos) y superan la regresión — **OK**: suite completa 234 Python + 50 Ruby en verde; los `setUp` que usaban `new_model` como reset destructivo ahora descartan explícitamente.
+- El paquete se construye y la suite completa pasa — **OK localmente** (RBZ empaquetado con `scripts/build_rbz.sh`; la CI de GitHub lo confirma al publicar).
+
+Pendiente de v1.5.1 que NO se ejecutó en este entorno: pruebas en SketchUp
+real (2024/2026, Windows) de instalación limpia y actualización; el mock
+cubre el ciclo completo pero no sustituye el smoke test real (AGENTS §14.5).
 
 ---
 
@@ -669,7 +688,7 @@ Proceso local no autorizado en el puerto TCP (hoy posible) · cliente con token 
 Una versión no está lista hasta que:
 
 - Se cumplen los criterios específicos de la fase.
-- Unitarias, integración y regresión pasan (hoy: 211 Python + 50 Ruby en CI).
+- Unitarias, integración y regresión pasan (hoy: 234 Python + 50 Ruby en CI).
 - Los cambios de seguridad tienen pruebas negativas.
 - No existen errores críticos abiertos de la versión.
 - La documentación refleja el comportamiento real.
