@@ -102,7 +102,7 @@ Responsabilidades:
 - Ejecución de operaciones en el hilo principal de SketchUp (cola `Server.queue` + poller con `UI.start_timer`).
 - Transacciones deshacibles: `start_operation`/`commit_operation`/`abort_operation` en `dispatch` (server.rb).
 - Cancelación cooperativa (`Server.check_cancel!`) y registro de eventos (`SketchupMCP.event_log`).
-- Extracción de mediciones que requieran acceso a entidades (futura v1.7.0).
+- Extracción de mediciones que requieran acceso a entidades (v1.7.0: plugin/sketchup_mcp/measurements.rb + commands_measurements.rb).
 
 Reglas:
 
@@ -118,7 +118,7 @@ Responsabilidades:
 - Definición y exposición de herramientas MCP (FastMCP).
 - Validación de esquemas en la frontera del cliente y conversión/normalización de unidades (`core.py`).
 - Comunicación con el bridge (`bridge.py`: TCP/HTTP/HTTPS, heartbeat, cancelación).
-- Motor declarativo de reglas de cantidades (futura v1.8.0), perfiles, agregación y exportación.
+- Motor declarativo de reglas de cantidades (v1.8.0: qto_engine.py + qto_profiles.py + qto_export.py + tools_qto.py), perfiles, agregación y exportación. Nunca eval/exec (ADR-006, Aceptada).
 
 Reglas:
 

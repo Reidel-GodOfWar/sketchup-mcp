@@ -10,7 +10,7 @@ require 'extensions.rb'
 module SketchupMCP
   PLUGIN_ROOT = File.dirname(__FILE__).freeze
   PLUGIN_NAME = 'SketchUp MCP'.freeze
-  VERSION = '1.7.0'.freeze
+  VERSION = '1.8.0'.freeze
 
   # ------------------------------------------------------------------
   # Información del desarrollador (se muestra en «Acerca de» y en el
@@ -51,10 +51,12 @@ module SketchupMCP
       'Seguridad por defecto (v1.6): protocolo TCP autenticado HMAC-SHA256, ' \
       'permisos por cliente (observador/modelador/editor/admin), auditoría ' \
       'persistente con cadena de hashes, políticas de archivos y execute_ruby ' \
-      'deshabilitado por defecto. 89 comandos: modelado, booleanas en Ruby ' \
+      'deshabilitado por defecto. 99 comandos: modelado, booleanas en Ruby ' \
       'puro, plantillas paramétricas, matrices, selección, cotas, secciones, ' \
-      'estilos, sombras, biblioteca, multi-modelo, panel de estado y ' \
-      'cancelación de operaciones. HTTP/HTTPS con token para LAN.'
+      'estilos, sombras, biblioteca, multi-modelo, panel de estado, ' \
+      'cancelación de operaciones, mediciones trazables (v1.7) y cantidades ' \
+      'con perfiles declarativos e informes CSV/JSON/XLSX (v1.8). ' \
+      'HTTP/HTTPS con token para LAN.'
     EXTENSION_LOADER.version = VERSION
     EXTENSION_LOADER.creator = DEVELOPER
     EXTENSION_LOADER.copyright = '© 2026 Reidel Alcantara — MIT License'

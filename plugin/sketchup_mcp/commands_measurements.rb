@@ -259,6 +259,10 @@ module SketchupMCP
           layer: M::Api.layer_name(entity),
           hidden: M::Api.hidden?(entity),
           classification: cls,
+          # v1.8: metadatos de medición por entidad (disciplina, planta,
+          # zona, sistema, include) para el snapshot de cantidades. Campo
+          # aditivo: los clientes v1.7 pueden ignorarlo.
+          metadata: (M::Classification.metadata(entity) rescue {}),
           metrics: []
         }
         if entity.is_a?(Sketchup::Face)

@@ -181,7 +181,7 @@ validación contra la v1.5.0 real, con evidencia de archivo y fase objetivo:
 | 7 | Ciclo de vida de documentos sin política de guardado | `close_model` protege cambios sin guardar (v1.4). PERO: `new_model`/`open_model` descartan cambios sin guardar sin confirmación previa; la detección `modified? && !path.empty?` no cubre documentos sin ruta guardada; `save_model` sin ruta abre un `UI.savepanel` (diálogo bloqueante en el hilo principal) | **Resuelto en v1.5.1** | — |
 | 8 | Booleanas sin preservar operandos hasta validar | `commands_booleans.rb`: los originales se borran tras reconstruir, aunque el resultado sea no-manifold o degenerado (`keep_originals` es opcional, no política por defecto) | **Resuelto en v1.5.1** | — |
 | 9 | Dependencia Python con límite inferior abierto | `requirements.txt`/`pyproject.toml`: `fastmcp>=2.0.0`, sin lockfile ni auditoría automática | Abierto | v1.6.0 |
-| 10 | Sin motor de mediciones / Quantity Takeoff | No existe módulo de mediciones ni reglas de cantidades | Abierto | v1.7.0+ |
+| 10 | Sin motor de mediciones / Quantity Takeoff | No existe módulo de mediciones ni reglas de cantidades | **Resuelto** (v1.7.0 mediciones + v1.8.0 cantidades) | v1.7.0+ |
 | 11 | Cifras de documentación desincronizadas | Verificado en esta revisión: 90 herramientas MCP, 87 comandos Ruby, 211+50 tests. Mantener el conteo automático/verificado en cada release | Verificado (proceso continuo) | — |
 
 Ningún ítem de la propuesta original resultó falso; tres quedaron
@@ -205,7 +205,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 | 1.5.1 | Integrity & Safety Fixes | Documentos sin pérdida de datos, booleanas seguras, límites del servidor HTTP | **Hecho** (2026-12-26) |
 | 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | **Hecho** (2026-12-26) |
 | 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | **Hecho** (2026-12-26) |
-| 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | Planificada |
+| 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | **Hecho** (2026-12-26) |
 | 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | Planificada |
 | 1.10.0 | Professional Workflow | Revisión, comparación, reportes e interoperabilidad ampliada | Planificada |
 
@@ -580,6 +580,35 @@ Arquitectura · Albañilería · Hormigón/estructura · Encofrado · Pavimentos
 - Sin precios ni normas como datos universales sin fuente y vigencia.
 - Informes reproducibles con el mismo modelo, reglas y parámetros.
 
+**Verificación (2026-12-26, v1.8.0 publicada):** todos los criterios
+superados y comprobados por la suite (374 tests Python + 109 Ruby):
+
+- Motor declarativo sin `eval`/`exec` (ADR-006 Aceptada): fórmulas como
+  árboles `const/param/metric/qty/op` whitelisted con validación estática
+  de unidades, ciclos (DFS), división por cero y divisas; perfiles
+  versionados con autoría y parámetros con fuente-autor-fecha (tests
+  `test_qto_engine.py`, 36).
+- Trazabilidad completa: cada partida lleva `entity_refs` (persistent_id),
+  `basis` (reglas base), `params_used` con procedencia y `formula_text`;
+  herencia de clasificación/metadatos del contenedor más cercano y
+  anti-doble-cómputo de volúmenes/recuentos (tests de snapshot del motor
+  + E2E con muro 5×3×0,15 m certificado 2,25 m³ del corpus §11.5).
+- Tipos de cantidad separados (§8.2): `geometric_exact` solo como métrica
+  desnuda; estimadas/compra siempre etiquetadas; parámetros sin fuente o
+  sin valor OMITEN la partida con advertencia (nunca 0 inventado); acero
+  solo con despiece modelado (§8.4, doble guardia longitud + peso lineal).
+- Sin precios universales: el perfil de presupuesto declara precios SIN
+  valor por defecto y los costes se omiten hasta que el usuario aporta
+  precio con fuente y vigencia (test `test_costes_omitidos_sin_precio`).
+- Reproducibilidad: hashes SHA-256 canónicos de snapshot/perfil/parámetros;
+  mismo informe → mismos bytes CSV/JSON/XLSX (tests de exportación);
+  la comparación de snapshots distingue cambios de reglas de cambios
+  geométricos vía qto_context (§8.7).
+- El usuario personaliza sin editar código: `create_qto_profile` valida y
+  versiona reglas propias (E2E con perfil de coste en CUP); exportación
+  por `write_report_file` con raíces auditadas, sobrescritura explícita
+  y permiso `files.export` (E2E negativos incluidos).
+
 ---
 
 ## 9. Fase 4 — v1.9.0: Advanced Modeling & Quality
@@ -765,7 +794,7 @@ Proceso local no autorizado en el puerto TCP (hoy posible) · cliente con token 
 Una versión no está lista hasta que:
 
 - Se cumplen los criterios específicos de la fase.
-- Unitarias, integración y regresión pasan (hoy: 234 Python + 50 Ruby en CI).
+- Unitarias, integración y regresión pasan (hoy: 374 Python + 109 Ruby en CI).
 - Los cambios de seguridad tienen pruebas negativas.
 - No existen errores críticos abiertos de la versión.
 - La documentación refleja el comportamiento real.
@@ -814,8 +843,8 @@ Las referencias externas deben comprobarse de nuevo al implementar cada fase.
 | ADR-002 | Autorización central en Ruby | El wrapper MCP no es una frontera de seguridad suficiente | Propuesta (v1.6.0) |
 | ADR-003 | `execute_ruby` deshabilitado por defecto | Ejecución arbitraria en el proceso SketchUp | Propuesta (v1.6.0) |
 | ADR-004 | HMAC y credenciales por cliente | Identidad y revocación individual | Propuesta (v1.6.0) |
-| ADR-005 | Mediciones trazables con origen geométrico | Confianza y auditoría de cantidades | Propuesta (v1.7.0) |
-| ADR-006 | Reglas declarativas, no `eval` | Evitar ejecución de fórmulas arbitrarias | Propuesta (v1.8.0) |
+| ADR-005 | Mediciones trazables con origen geométrico | Confianza y auditoría de cantidades | **Aceptada (v1.7.0)** |
+| ADR-006 | Reglas declarativas, no `eval` | Evitar ejecución de fórmulas arbitrarias | **Aceptada (v1.8.0)** |
 | ADR-007 | CSG validado y operandos preservados | Evitar pérdida de geometría | **Aceptada (v1.5.1)** |
 | ADR-008 | Fases separadas de seguridad, medición y QTO | Reducir complejidad y aislar regresiones | Aceptada |
 | ADR-009 | Reanclar y renumerar el roadmap tras la v1.5.0 publicada | La v1.5.0 ya existía con otro contenido; evitar colisión de versiones | **Aceptada (rev. 2.0.0)** |

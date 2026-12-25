@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import tools_v15  # noqa: F401
     from . import tools_security  # noqa: F401
     from . import tools_measurements  # noqa: F401
+    from . import tools_qto  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":

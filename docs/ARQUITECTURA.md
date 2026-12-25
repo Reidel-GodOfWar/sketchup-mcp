@@ -121,6 +121,10 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 | `tools_v12.py` / `tools_booleans.py` / `tools_templates.py` | v1.2.0 / v1.3.0 (matrices, estilos... / booleanas / plantillas) |
 | `tools_models.py` | v1.4: multi-modelo y diagnóstico |
 | `tools_measurements.py` | v1.7: las nueve herramientas del motor de mediciones (medición, clasificación y validación) |
+| `tools_qto.py` | v1.8: las nueve herramientas de cantidades (perfiles, snapshots, comparación, informe y exportación) |
+| `qto_engine.py` | v1.8: motor declarativo de reglas ADR-006 — árboles de expresión sin `eval`, álgebra dimensional (L/M/moneda), ciclos, tipos de cantidad, procedencia, determinismo |
+| `qto_profiles.py` | v1.8: los 9 perfiles integrados versionados (§8.3/§8.4) |
+| `qto_export.py` | v1.8: exportadores CSV/JSON/XLSX sin dependencias (SpreadsheetML mínimo con ZIP determinista) |
 | `templates.py` | Definición de las plantillas paramétricas (expansión a batch) |
 
 ### Bridge TCP/HTTP
@@ -179,7 +183,13 @@ copia) fuera de Windows/SketchUp, en CI.
 ## Extensión del sistema
 
 - **Nuevo comando Ruby**: `Commands.register('mi_comando') { |args| ... }` en
-  `commands_*.rb` + herramienta Python con `@mcp.tool` que llame al bridge.
+  `commands_*.rb` + herramienta Python con `@mcp.tool` que llame al bridge
+  (+ entrada en `PERMISSION_TABLE` de `security.rb`: sin entrada, el
+  despachador rechaza el comando por desconocido — fail closed).
+- **Nueva regla de cantidades**: edita un perfil (get_qto_profile →
+  create_qto_profile con versión nueva): fórmulas como árboles JSON con
+  nodos whitelisted; nunca código. `validate_qto_profile` explica cada
+  problema antes de ejecutar.
 - **Nuevo cliente IA**: copia `clients/generic_mcp_config.json` y adapta el
   nombre del ejecutable (`python`) si hace falta la ruta completa.
 - **Cambiar el puerto**: menú del plugin (persiste con `Sketchup.write_default`)

@@ -4,6 +4,117 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.8.0] — 2026-12-26
+
+Quantity Takeoff (ROADMAP Fase 3, ADR-006): cantidades constructivas a
+partir de mediciones validadas de v1.7, con un motor de reglas DECLARATIVO
+— las fórmulas son árboles de expresión JSON, jamás `eval`/`exec` en
+Python ni en Ruby. Nueve herramientas MCP (110 en total) y un comando
+Ruby (99) para escribir informes con la política de archivos v1.6.
+
+### Añadido
+
+- **Motor declarativo de reglas** (`server/sketchup_mcp_server/
+  qto_engine.py`, ROADMAP §8.1): nodos `const/param/metric/qty` y
+  operaciones whitelisted (`add, sub, mul, div, pow, min, max, neg,
+  abs, round, ceil, floor`); validación estática de esquema, unidades,
+  referencias y ciclos (DFS con estados); división por cero explícita
+  (`on_zero: error|zero`); álgebra dimensional cerrada sobre longitud,
+  masa y moneda (m2, kg/m, l/m2, eur/m2...) con rechazo de combinaciones
+  no permitidas y de conversiones entre divisas. Reglas y perfiles
+  versionados (semver) con autoría; cada parámetro registra fuente,
+  autor, fecha y observaciones (§8.1).
+
+- **Tipos de cantidad separados por contrato** (§8.2):
+  `geometric_exact` (solo métrica medida desnuda), `derived`,
+  `estimated` y `purchase`. Las estimadas y de compra llevan SIEMPRE su
+  tipo y advertencia: nunca se presentan como medición geométrica. Las
+  partidas con parámetro ausente o sin fuente se OMITEN con
+  advertencia — jamás se inventa un 0. El acero solo se cuantifica con
+  despiece modelado y peso lineal parametrizado con fuente: sin datos
+  del modelo no se aplica ninguna cuantía normativa (§8.4).
+
+- **Perfiles integrados versionados** (`qto_profiles.py`, §8.3/§8.4):
+  arquitectura, albañilería (superficies bruta/neta, deducción explícita
+  de aberturas con aviso anti-doble-deducción §8.5, bloques por formato
+  y junta, mortero con dosificación del usuario), hormigón/estructura
+  (volumen certificado manifold, compra con desperdicio), encofrado
+  (solo superficies modeladas), pavimentos (recortes, baldosas por
+  formato, rodapié), pintura (rendimiento por mano, envases),
+  carpintería (recuentos), instalaciones (disciplina+sistema) y
+  presupuesto (costes SOLO con precios del usuario con fuente y
+  vigencia: el perfil no incluye precios universales).
+
+- **Nueve herramientas MCP** (`tools_qto.py`, familia Cantidades
+  §11.1): `list_qto_profiles` · `get_qto_profile` · `validate_qto_
+  profile` · `create_qto_profile` · `capture_measurement_snapshot` ·
+  `list_measurement_snapshots` · `compare_measurement_snapshots` ·
+  `run_quantity_takeoff` · `export_qto_report`. El usuario personaliza
+  reglas sin editar código: clona un perfil, ajusta fórmulas/parámetros
+  con sus fuentes y lo registra con nueva versión.
+
+- **Snapshots de medición y comparación de revisiones** (§8.7): la
+  captura congela agregados (`get_model_measurements`) y registros por
+  entidad (`measure_geometry`, ahora con `metadata` aditivo:
+  disciplina/planta/zona/sistema/include). La comparación empareja por
+  `persistent_id` (respaldo `entityID`), reporta nuevas/eliminadas/
+  modificadas con diferencias absolutas y porcentuales, cambios de
+  clasificación y de totales; y distingue cambios de REGLAS (perfil o
+  parámetros) de cambios GEOMÉTRICOS mediante el contexto QTO del
+  snapshot.
+
+- **Resolución con herencia** (§8.6): la clasificación y los metadatos
+  de nivel/zona/disciplina/sistema se heredan del contenedor clasificado
+  más cercano; volúmenes solo del sólido certificado más externo
+  (nada de doble cómputo en anidados); recuentos solo de contenedores
+  clasificados; `include=false` excluye por entidad como en v1.7. Cada
+  partida es trazable a sus entidades (`entity_refs`, con tope) y a
+  sus reglas base (`basis`).
+
+- **Informes reproducibles** (§8.6): fórmula renderizada como texto,
+  parámetros con procedencia, advertencias, resumen por tipo de
+  cantidad, clasificación, planta y zona; hashes canónicos SHA-256 del
+  snapshot, perfil y parámetros (mismo modelo + mismas reglas → mismo
+  informe y los mismos bytes exportados).
+
+- **Exportación CSV/JSON/XLSX sin dependencias nuevas** (`qto_export.py`
+  + comando Ruby `write_report_file`, §8.6): el XLSX se genera con
+  zipfile+SpreadsheetML (cadenas inline, 4 hojas, ZIP con estampado
+  fijo → bytes deterministas). La escritura pasa por el plugin:
+  `Security::FilePolicy.check_write!` (raíces de exportación, anti
+  traversal/symlinks, sobrescritura explícita con permiso
+  `files.overwrite`), extensión coherente con el formato, límite de
+  10 MiB y auditoría `report.write` (permiso `files.export`, riesgo
+  medio). Sin `path` el contenido viaja inline (CSV/JSON texto; XLSX
+  base64) con SHA-256.
+
+- **Pruebas** (§11.4): `test_qto_engine.py` (36: unidades, validación,
+  ciclos, tipos de cantidad, herencia, anti-doble-cómputo,
+  determinismo, comparación), `test_qto_profiles.py` (20: partidas
+  §8.4 con valores esperados), `test_qto_export.py` (10: CSV/JSON/
+  XLSX, escapes XML, bytes deterministas) y `test_e2e_v18.py` (18:
+  ciclo MCP stdio completo sobre el mock con el corpus §11.5 — muro
+  5×3×0,15 m certificado 2,25 m³, pavimento 20 m², aberturas,
+  overrides con fuente, exportación auditada con política de raíces y
+  negativas: rutas fuera de raíces, sobrescritura no autorizada,
+  formato/extensión incoherentes, perfiles cíclicos, divisas mixtas).
+  Suite total: 374 Python + 109 Ruby.
+
+### Corregido
+
+- `measure_geometry` ahora incluye el campo `metadata` por registro
+  (aditivo, compatible con v1.7): sin él el snapshot de cantidades no
+  podía agrupar por planta/zona/disciplina heredadas.
+
+### Riesgos y migración
+
+- Sin cambios de contrato en las herramientas v1.7 (el campo nuevo en
+  `measure_geometry` es aditivo). El comando Ruby nuevo exige cliente
+  con permiso `files.export` (perfiles modelador/editor/admin ya lo
+  tienen). Los registros de sesión (snapshots, informes, perfiles de
+  usuario) viven en el proceso del servidor MCP y no sobreviven a un
+  reinicio: captura de nuevo si lo necesitas (es determinista).
+
 ## [1.7.0] — 2026-12-26
 
 Measurement Engine (ROADMAP Fase 2): convierte la geometría de SketchUp

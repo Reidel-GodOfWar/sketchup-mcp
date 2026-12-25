@@ -639,7 +639,8 @@ module SketchupMCP
 
         # Seguridad (solo admin)
         'get_audit_log' => ['security.manage', :low],
-        'export_audit_log' => ['security.manage', :low]
+        'export_audit_log' => ['security.manage', :low],
+        'write_report_file' => ['files.export', :medium]
       }.freeze
 
       # Devuelve [permiso, riesgo] o nil si el comando no está en la tabla.

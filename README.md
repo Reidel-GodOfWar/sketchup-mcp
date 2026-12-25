@@ -8,7 +8,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐  TCP local o    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄─────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP/HTTPS LAN │  (dentro de         │
-│                  │                 │ 101 herramientas  │  + token        │   SketchUp Pro)     │
+│                  │                 │ 110 herramientas  │  + token        │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -45,17 +45,32 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 101 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 110 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
+- **Mediciones trazables** (v1.7): `measure_entity`, `measure_selection`,
+  `measure_geometry`, `get_model_measurements` y `validate_measurements`
+  con contrato completo (persistent_id, método, confianza, advertencias);
+  clasificación por partida con disciplina/planta/zona y exclusión
+  `include=false`. El volumen solo se certifica con cáscara cerrada.
+- **Cantidades constructivas** (v1.8): perfiles declarativos versionados
+  (ADR-006: reglas como datos, nunca `eval`) — albañilería, hormigón,
+  encofrado, pavimentos, pintura, carpintería, instalaciones y
+  presupuesto. `run_quantity_takeoff` produce partidas trazables a sus
+  entidades con parámetros con fuente/autor/fecha; `compare_measurement_
+  snapshots` compara revisiones separando cambios de reglas de los
+  geométricos; `export_qto_report` genera CSV/JSON/XLSX (bytes
+  deterministas) escritos por el plugin con la política de archivos
+  v1.6 y auditoría. Sin precios ni cuantías universales: los supuestos
+  los aportas TÚ con fuente y vigencia.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
 | `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 87 comandos, panel de estado |
-| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 101 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
+| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 110 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 234 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.5.1; la suite v1.5.1 cubre ciclo de vida de documentos, validación de booleanas y hardening HTTP) y 50 en Ruby puro (motor booleano + panel/cancelación/TLS) |
+| `tests/` | Mock de SketchUp en Ruby + 374 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.8.0; v1.5.1: ciclo de vida de documentos, validación de booleanas y hardening HTTP; v1.7: mediciones trazables; v1.8: cantidades y perfiles declarativos) y 109 en Ruby puro (motor booleano + panel/cancelación/TLS) |
 | `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
@@ -302,7 +317,7 @@ bash scripts/build_rbz.sh
 
 Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
 
-211 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
+374 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
 ciclo MCP completo (initialize / tools/list / tools/call, recursos, prompts y
 notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.5.0
 (fixes, batch + $ref, follow me, matrices, selección avanzada, cotas, secciones,

@@ -462,3 +462,83 @@ se redondea (decimales documentados por unidad).
 
 > Las entidades con `include=false` se excluyen de los agregados y se
 > contabilizan en `excluded_by_flag` con su advertencia.
+
+---
+
+## v1.8.0 — Quantity Takeoff (Cantidades)
+
+Nueve herramientas de cantidades (110 en total). Motor de reglas
+DECLARATIVO (ADR-006): las fórmulas son árboles de expresión JSON
+(`const`, `param`, `metric`, `qty`, `op` whitelisted: `add, sub, mul,
+div, pow, min, max, neg, abs, round, ceil, floor`), jamás `eval` ni
+cadenas ejecutables. Álgebra dimensional cerrada (longitud, masa y
+moneda: `m2`, `kg/m`, `l/m2`, `eur/m2`...) con ciclos, división por
+cero y divisas validados estáticamente.
+
+### Contrato de cada partida
+
+`rule_id`, `name`, `quantity_type` (`geometric_exact` — solo métrica
+medida desnuda —, `derived`, `estimated`, `purchase`), `value` + `unit`,
+`status`, `formula_text` (legible y reproducible), `params_used` (con
+fuente/autor/fecha, §8.1), `entity_refs` (persistent_id de las
+entidades de origen, con tope), `basis` (reglas base) y `warnings`.
+Reglas inválidas: las partidas con parámetro ausente o sin fuente se
+OMITEN con advertencia (nunca 0 en silencio); las estimadas y de compra
+llevan siempre su tipo visible (§8.2).
+
+### Catálogo y perfiles
+
+- **`list_qto_profiles()`** — 9 perfiles integrados versionados
+  (arquitectura, albañilería, hormigón/estructura, encofrado,
+  pavimentos y revestimientos, pintura e impermeabilización,
+  carpintería y equipamiento, instalaciones, presupuesto/análisis de
+  precios) + los de usuario.
+- **`get_qto_profile(profile_id, version?)`** — definición completa
+  (reglas, parámetros con procedencia, partidas). Formato de
+  exportación/intercambio.
+- **`validate_qto_profile(profile)`** — valida sin ejecutar: esquema,
+  unidades, ciclos, referencias y tipos de cantidad. Explica cada
+  problema.
+- **`create_qto_profile(profile)`** — registra/versiona un perfil de
+  usuario en la sesión (la MISMA versión no se reescribe: sube semver).
+  El usuario personaliza reglas sin editar código.
+
+### Snapshots y comparación de revisiones (§8.7)
+
+- **`capture_measurement_snapshot(unit?, include_hidden?)`** — congela
+  la medición completa (agregados de `get_model_measurements` +
+  registros de `measure_geometry` con sus metadatos) con hash de
+  reproducibilidad. Registrado en la sesión del servidor MCP.
+- **`list_measurement_snapshots()`** — snapshots e informes en sesión,
+  con hashes y el último contexto QTO ejecutado.
+- **`compare_measurement_snapshots(old, new)`** — entidades nuevas,
+  eliminadas y modificadas por `persistent_id` (respaldo `entityID`),
+  diferencias absolutas y porcentuales, cambios de clasificación y de
+  totales; la sección `rule_changes` separa los cambios de REGLAS de
+  los GEOMÉTRICOS para no atribuir mal las diferencias.
+
+### Informes y exportación
+
+- **`run_quantity_takeoff(profile_id, snapshot_id?, version?, unit?,
+  include_hidden?, param_overrides?)`** — ejecuta un perfil sobre el
+  snapshot (o captura uno al vuelo) con partidas trazables, resumen
+  por tipo/clasificación/planta/zona (herencia del contenedor
+  clasificado más cercano) y hashes de reproducibilidad. Los
+  `param_overrides` llevan fuente obligatoria:
+  `{nombre: {value, source, author, date, notes}}`.
+- **`export_qto_report(format, report_id? | report?, path?,
+  overwrite?)`** — CSV (`;` y decimales `.`), JSON canónico o XLSX de 4
+  hojas (Resumen/Partidas/Parámetros/Advertencias), bytes
+  deterministas. Sin `path` devuelve el contenido inline con SHA-256;
+  con `path` lo escribe el PLUGIN dentro de las raíces de exportación
+  (política v1.6: anti traversal/symlinks, sobrescritura explícita con
+  permiso `files.overwrite`, extensión coherente, límite de 10 MiB) y
+  audita `report.write` (comando Ruby `write_report_file`, permiso
+  `files.export`).
+
+> Honestidad presupuestaria (§8): el perfil de presupuesto NO incluye
+> precios: los costes se omiten hasta que TÚ aportas el precio unitario
+> con fuente y fecha de vigencia. El acero solo se cuantifica con
+> despiece modelado + peso lineal parametrizado con fuente (§8.4). Las
+> cantidades de compra (desperdicio, envases, redondeos) son partidas
+> `purchase` separadas de las mediciones.
