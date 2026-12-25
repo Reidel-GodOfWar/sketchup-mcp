@@ -25,9 +25,16 @@ la red**: se usa para firmar un desafío HMAC-SHA256.
 
 ## 2. Copia las credenciales a tu cliente MCP
 
-En SketchUp: **Extensiones → SketchUp MCP → Seguridad y clientes → Ver
-credenciales de un cliente...** e introduce `default`. Verás el secreto
-(also puedes leerlo de `clients.json`).
+**Desde la v1.6.2 esto es opcional en el caso habitual** (servidor MCP y
+SketchUp en la misma máquina, mismo usuario): si no configuras nada, el
+servidor encuentra solo el `clients.json` del plugin y usa su cliente
+`default` — instalar y funcionar. Lo configurado explícitamente
+(entorno/argumentos) siempre tiene prioridad.
+
+Solo si tu cliente corre en otra máquina, bajo otro usuario, o quieres un
+cliente con otro perfil: en SketchUp, **Extensiones → SketchUp MCP →
+Seguridad y clientes → Ver credenciales de un cliente...** e introduce
+`default`. Verás el secreto (también puedes leerlo de `clients.json`).
 
 Configura tu cliente MCP (elige la forma que use tu herramienta):
 

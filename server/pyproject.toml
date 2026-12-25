@@ -1,6 +1,6 @@
 [project]
 name = "sketchup-mcp-server"
-version = "1.6.1"
+version = "1.6.2"
 description = "Servidor MCP (Model Context Protocol) que conecta clientes IA con SketchUp Pro 2024+ mediante un plugin Ruby."
 readme = "README.md"
 requires-python = ">=3.10"

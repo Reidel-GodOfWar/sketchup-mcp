@@ -51,6 +51,8 @@ import threading
 import time
 from typing import Any, Callable
 
+from .credentials import discover_local_credentials
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9871
 DEFAULT_TIMEOUT = 30.0
@@ -214,14 +216,26 @@ class SketchupBridge:
         """
         assert self._sock is not None
         if not self.client_id or not self.secret:
+            # v1.6.2: sin credenciales configuradas, se intenta el almacén
+            # local del plugin (clients.json del mismo usuario). Hace
+            # "instalar y funcionar" otra vez en el caso local típico;
+            # lo configurado explícitamente (argumentos/entorno) SIEMPRE
+            # gana, y el secreto sigue sin viajar (firma HMAC).
+            discovered = discover_local_credentials()
+            if discovered:
+                self.client_id, self.secret = discovered
+        if not self.client_id or not self.secret:
             self._sock = None
             raise BridgeError(
                 "El plugin de SketchUp exige autenticación desde la v1.6 "
                 "(protocolo TCP v2) y este cliente no tiene credenciales. "
-                "En SketchUp: Extensiones → SketchUp MCP → Seguridad y "
-                "clientes → Ver credenciales de un cliente..., y configura "
+                "Se buscó el almacén local del plugin (clients.json) sin "
+                "éxito. En SketchUp: Extensiones → SketchUp MCP → Seguridad "
+                "y clientes → Ver credenciales de un cliente..., y configura "
                 "aquí SKETCHUP_MCP_CLIENT_ID y SKETCHUP_MCP_SECRET (o los "
-                "argumentos --sketchup-client-id/--sketchup-secret). Guía "
+                "argumentos --sketchup-client-id/--sketchup-secret); si el "
+                "servidor corre en la misma máquina que SketchUp, basta con "
+                "dejar que el servidor encuentre clients.json solo. Guía "
                 "completa: docs/MIGRACION_V160.md del repositorio."
             )
         try:

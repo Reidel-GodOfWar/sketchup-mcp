@@ -4,6 +4,42 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.6.2] — 2026-12-26
+
+Corrección de usabilidad de la Security Foundation, sin cambios en el
+modelo de seguridad. Motivo: usuarios reales de opencode/Claude Desktop
+quedaban bloqueados tras v1.6.0 — el modelo IA hacía `ping`, el panel
+mostraba «conectado» y ninguna herramienta más funcionaba (config local
+sin credenciales y/o servidor Python pre-1.6.0). Instalable encima de
+v1.6.1.
+
+### Añadido
+
+- **Autodescubrimiento local de credenciales** (`server/credentials.py`):
+  sin `SKETCHUP_MCP_CLIENT_ID`/`_SECRET` configurados, el servidor
+  encuentra solo el `clients.json` del plugin (mismo usuario:
+  `%APPDATA%`/macOS/`$SKETCHUP_MCP_SECURITY_DIR`) y usa su cliente
+  `default` activo. En el caso local típico, instalar y funcionar: no hay
+  que copiar secretos a mano. Lo explícito siempre gana; el secreto
+  sigue sin viajar (firma el desafío HMAC). Test E2E del escenario
+  opencode completo en `test_e2e_v162.py`.
+
+### Cambiado
+
+- **Rechazo del protocolo v1 autodescubrible por el cliente**: un comando
+  sin handshake (servidor Python < 1.6.0) recibe ahora `{id, ok:false,
+  error}` con SU propio id — incluso el bridge antiguo muestra al modelo
+  el diagnóstico accionable («actualiza sketchup-mcp-server con el .whl
+  de la última Release…») en vez del críptico «Respuesta desincronizada
+  (llegó id=None)». Auditado como `auth.v1_rejected`.
+
+### Documentación
+
+- `docs/MIGRACION_V160.md` §2 y `clients/README.md`: configuración cero
+  para el caso local; aviso explícito de «ping funciona y nada más →
+  actualiza el servidor Python». Corregida la versión desactualizada
+  del chequeo rápido de `get_versions`.
+
 ## [1.6.1] — 2026-12-26
 
 Mantenimiento de cadena de suministro. Sin cambios en el plugin Ruby;

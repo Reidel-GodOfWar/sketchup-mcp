@@ -107,11 +107,30 @@ class TestEndToEndProtocol(unittest.TestCase):
         self.assertIn("JSON inválido", data["error"])
 
     def test_v1_line_without_auth_is_rejected(self):
-        """v1.6: el TCP ya no acepta comandos anónimos por defecto."""
+        """v1.6: el TCP ya no acepta comandos anónimos por defecto.
+
+        v1.6.2: a un comando del protocolo v1 (servidor Python < 1.6.0)
+        se le responde con SU id y el formato {ok:false, error:...} que
+        un bridge antiguo entiende — el mensaje accionable debe llegar
+        al modelo, no un críptico «llegó id=None».
+        """
         with socket.create_connection(("127.0.0.1", MOCK_PORT), timeout=5) as sock:
             sock.sendall(b'{"id": 1, "command": "ping", "args": {}}\n')
+            f = sock.makefile()
+            data = json.loads(f.readline())
+            # La conexión se corta tras el rechazo (EOF limpio).
+            self.assertEqual(f.readline(), "")
+        self.assertEqual(data["id"], 1)
+        self.assertFalse(data["ok"])
+        self.assertIn("anterior a 1.6.0", data["error"])
+        self.assertIn("sketchup-mcp-server", data["error"])
+
+    def test_non_command_line_without_auth_gets_auth_error(self):
+        """Lo que no es comando v1 (p. ej. basura structurada) recibe el
+        auth_error del handshake v2, no el error estilo v1."""
+        with socket.create_connection(("127.0.0.1", MOCK_PORT), timeout=5) as sock:
+            sock.sendall(b'{"nonsense": true}\n')
             data = json.loads(sock.makefile().readline())
-        self.assertIn("auth_error", data)
         self.assertEqual(data["auth_error"]["code"], "auth_required")
 
     def test_handshake_and_signed_ping_over_raw_socket(self):

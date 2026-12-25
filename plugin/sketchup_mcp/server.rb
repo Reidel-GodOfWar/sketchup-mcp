@@ -330,6 +330,27 @@ module SketchupMCP
         Security::Audit.record('auth.legacy', command: data['command'].to_s)
         return legacy_enqueue(sock, data)
       end
+      if data.key?('command')
+        # Cliente del protocolo v1 (típicamente un servidor MCP Python
+        # anterior a 1.6.0 sin handshake). Se le responde con SU propio
+        # id y el formato {ok:false, error:...} que entiende: así el
+        # mensaje accionable llega al modelo IA en vez del críptico
+        # «Respuesta desincronizada (llegó id=None)» del bridge antiguo.
+        Security::Audit.record(
+          'auth.v1_rejected', command: data['command'].to_s[0, 64])
+        write_response(sock, {
+          id: data['id'],
+          ok: false,
+          error: 'Este plugin exige autenticación (protocolo v2 desde la ' \
+                 'v1.6.0). Si tu servidor sketchup-mcp-server es anterior ' \
+                 'a 1.6.0, actualízalo con el .whl de la última Release ' \
+                 '(github.com/Reidel-GodOfWar/sketchup-mcp/releases); si ' \
+                 'debes mantener un cliente antiguo unos días, activa el ' \
+                 'modo legado en Extensiones → SketchUp MCP → Seguridad y ' \
+                 'clientes. Guía: docs/MIGRACION_V160.md'
+        })
+        return :close
+      end
       write_auth_error(sock, 'auth_required',
         'Este servidor exige autenticación (v1.6). Envía ' \
         '{"hello":{"version":2,"client_id":"..."}} para empezar el ' \

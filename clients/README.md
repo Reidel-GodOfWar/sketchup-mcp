@@ -11,14 +11,20 @@ cd server
 pip install -e .        # o: pip install -r requirements.txt
 ```
 
-## Credenciales (obligatorias desde la v1.6.0)
+## Credenciales (v1.6+: automáticas en local)
 
-El plugin exige autenticación: copia el id y el secreto del cliente que
-verás en **SketchUp → Extensiones → SketchUp MCP → Seguridad y clientes →
-Ver credenciales de un cliente...** en las variables de entorno
-`SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET` (todas las configs de
-esta carpeta ya las incluyen como plantilla). Guía completa:
+El plugin exige autenticación, pero **en la misma máquina no tienes que
+copiar nada** (v1.6.2+): el servidor encuentra solo el almacén del
+plugin (`clients.json`) y usa su cliente `default`. Solo necesitas
+`SKETCHUP_MCP_CLIENT_ID`/`SKETCHUP_MCP_SECRET` si el cliente corre en
+otra máquina o quieres otro perfil. Guía completa:
 [`docs/MIGRACION_V160.md`](../docs/MIGRACION_V160.md).
+
+> **Importante:** el servidor Python y el plugin deben estar en la misma
+> versión (v1.6+ habla el protocolo autenticado v2). Si tu modelo IA hace
+> ping y luego nada funciona, casi seguro tu `sketchup-mcp-server`
+instalado es anterior a 1.6.0 — actualízalo con el `.whl` de la última
+> [Release](https://github.com/Reidel-GodOfWar/sketchup-mcp/releases).
 
 ## Claude Desktop (Windows)
 
@@ -66,7 +72,10 @@ Edita `.opencode.json` (proyecto) o `~/.config/opencode/opencode.json`:
 }
 ```
 
-(fuente: [`opencode_config.json`](opencode_config.json))
+Con el servidor v1.6.2+ no hacen falta credenciales en la config local.
+Si prefieres fijarlas (otra máquina/perfil), añade al `environment`:
+`"SKETCHUP_MCP_CLIENT_ID": "default"` y
+`"SKETCHUP_MCP_SECRET": "<secreto de Ver credenciales...>`.
 
 ## Cualquier otro cliente MCP
 
@@ -140,5 +149,5 @@ con token ([`remote_http_config.json`](remote_http_config.json)):
 1. Abre SketchUp Pro y activa el servidor: *Extensiones → SketchUp MCP → Iniciar servidor MCP*.
 2. En tu cliente IA pregunta: *"Haz ping a SketchUp"* — debe responder `connected: true`.
 3. Prueba: *"Crea una caja de 5×5×3 metros en SketchUp"* (la IA usará `add_box` con `unit="m"`).
-4. Verifica la versión instalada: *"¿Qué versiones hay?"* — `get_versions` debe responder plugin `1.4.0`.
+4. Verifica la versión instalada: *"¿Qué versiones hay?"* — `get_versions` debe responder la misma versión del servidor MCP que instalaste (p. ej. `1.6.2`).
 5. Diagnóstico de conexión: *"¿Cómo va la conexión con SketchUp?"* — `get_bridge_status` muestra transporte, último latido y caídas.

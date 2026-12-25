@@ -13,10 +13,13 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SERVER_DIR = os.path.join(os.path.dirname(TESTS_DIR), "server")
@@ -209,8 +212,20 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
         self.assertIn("SketchUp", str(ctx.exception))
 
     def test_missing_credentials_explains_migration(self):
-        """v1.6: contra un servidor vivo, sin credenciales el bridge
-        explica la migración en vez de fallar con un error críptico."""
+        """v1.6: contra un servidor vivo, sin credenciales NI almacén
+        descubrible, el bridge explica la migración en vez de fallar con
+        un error críptico. v1.6.2: si hay almacén local, se usa (test de
+        abajo); este test fuerza el caso "nada configurado, nada
+        encontrado" despejando las variables de descubrimiento."""
+        saved = {}
+        for var in ("SKETCHUP_MCP_CLIENT_ID", "SKETCHUP_MCP_SECRET",
+                    "SKETCHUP_MCP_SECURITY_DIR"):
+            saved[var] = os.environ.pop(var, None)
+        self.addCleanup(lambda: [
+            os.environ.__setitem__(k, v) if v is not None
+            else os.environ.pop(k, None)
+            for k, v in saved.items()
+        ])
         bridge = SketchupBridge(port=self.port, timeout=5.0,
                                 client_id="", secret="")
         try:
@@ -218,6 +233,43 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
                 bridge.call("ping")
             self.assertIn("credenciales", str(ctx.exception))
             self.assertIn("SKETCHUP_MCP_SECRET", str(ctx.exception))
+            self.assertIn("clients.json", str(ctx.exception))
+        finally:
+            bridge.close()
+
+    def test_auto_discovered_credentials_handshake(self):
+        """v1.6.2: sin credenciales configuradas PERO con almacén local
+        (clients.json del plugin), el bridge lo descubre y el handshake
+        completa solo — el caso "instalar y funcionar"."""
+        store = tempfile.mkdtemp(prefix="skmcp-bridge-store-")
+        self.addCleanup(shutil.rmtree, store, True)
+        # El almacén del plugin con las MISMAS credenciales del servidor
+        # falso: descubrirlo debe bastar para autenticarse.
+        Path(store, "clients.json").write_text(json.dumps({
+            "clients": [{"id": FAKE_CLIENT_ID, "secret": FAKE_SECRET_HEX,
+                        "profile": "admin"}]
+        }), encoding="utf-8")
+        saved_env = {}
+        for var in ("SKETCHUP_MCP_CLIENT_ID", "SKETCHUP_MCP_SECRET"):
+            saved_env[var] = os.environ.pop(var, None)
+        saved_dir = os.environ.get("SKETCHUP_MCP_SECURITY_DIR")
+        os.environ["SKETCHUP_MCP_SECURITY_DIR"] = store
+
+        def _restore():
+            for k, v in saved_env.items():
+                if v is not None:
+                    os.environ[k] = v
+            if saved_dir is None:
+                os.environ.pop("SKETCHUP_MCP_SECURITY_DIR", None)
+            else:
+                os.environ["SKETCHUP_MCP_SECURITY_DIR"] = saved_dir
+        self.addCleanup(_restore)
+
+        bridge = SketchupBridge(port=self.port, timeout=5.0,
+                                client_id="", secret="")
+        try:
+            self.assertEqual(bridge.call("ping"), {"pong": True})
+            self.assertEqual(bridge.client_id, FAKE_CLIENT_ID)
         finally:
             bridge.close()
 

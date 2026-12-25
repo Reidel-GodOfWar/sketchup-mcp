@@ -63,6 +63,12 @@ Opt-in local, visible, registrado y desactivado por defecto
 TCP local** y audita cada una como `auth.legacy`. Un valor corrupto en la
 preferencia cae en `required` (fallo cerrado).
 
+Los comandos v1 recibidos con la autenticación exigida (típicamente un
+servidor Python < 1.6.0) se responden desde v1.6.2 con SU `id` y el
+formato `{ok:false, error:...}` que un bridge antiguo entiende — el
+mensaje de actualización llega al modelo IA en vez de un error críptico —
+y se auditan como `auth.v1_rejected` antes de cortar la conexión.
+
 ## 2. Identidad: clientes y credenciales
 
 Archivo: `.../sketchup_mcp/security/clients.json` (0600, escritura
@@ -84,6 +90,15 @@ extra sobre el perfil, `secret` (256 bits, hexadecimal), `revoked`.
 > puede leer `clients.json` — como cualquier llave API local. La
 > mitigación es periférica (permisos 0600, cliente por herramienta,
 > revocación barata), no mágica.
+
+**Autodescubrimiento local (v1.6.2, `server/credentials.py`):** sin
+credenciales configuradas, el servidor MCP lee `clients.json` del mismo
+usuario (mismas rutas que arriba, más `$SKETCHUP_MCP_SECURITY_DIR` para
+tests/rutas personalizadas) y usa el cliente `default` activo. No cambia
+el modelo: el secreto sigue sin viajar (firma el desafío), lo explícito
+siempre gana, y leer un 0600 del propio usuario no otorga nada nuevo.
+Cubre el fallo de UX de v1.6.0/1.6.1: instalar y que todo tool-call
+falle con «no tiene credenciales» aunque el almacén estuviera ahí.
 
 ## 3. Autorización central
 

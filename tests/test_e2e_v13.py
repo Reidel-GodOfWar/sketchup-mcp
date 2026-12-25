@@ -212,7 +212,7 @@ class TestBooleans(unittest.TestCase):
         self.assertTrue(names["pong"])
         # get_versions debe reportar la versión del plugin con booleanas
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.6.1")
+        self.assertEqual(versions["plugin"], "1.6.2")
 
 
 class TestBatchRefs(unittest.TestCase):
