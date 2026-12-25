@@ -25,7 +25,7 @@ dependencies = [
     # fastmcp (la frontera de seguridad es el plugin Ruby). Migrar a 3.4.10+
     # exige adaptar el protocolo de herramientas (structuredContent) y está
     # planificado en el ROADMAP; Dependabot propone las actualizaciones.
-    "fastmcp==3.2.0",
+    "fastmcp==4.1.8",
 ]
 
 [project.urls]
