@@ -1,0 +1,61 @@
+name: Release
+
+# Publicación escalonada (AGENTS.md §17.2): cada etiqueta v* pasa TODA la
+# suite, empaqueta el .rbz del plugin y el wheel/sdist del servidor, y
+# publica la Release de GitHub con artefactos instalables para SketchUp.
+# Una etiqueta con la suite en rojo NO publica nada.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Suite completa + empaquetado + Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e server
+          pip install --upgrade build
+
+      - name: Puerta — suite completa (Python + Ruby)
+        env:
+          RUBY_BIN: ruby
+        run: |
+          python -m unittest discover -s tests -p "test_*.py"
+          ruby tests/test_solid_ops.rb
+          ruby tests/test_solid_ops_v14.rb
+          ruby tests/test_panel_v15.rb
+          find plugin -name '*.rb' -exec ruby -c {} \;
+
+      - name: Empaquetar plugin SketchUp (.rbz)
+        run: bash scripts/build_rbz.sh dist
+
+      - name: Empaquetar servidor MCP (wheel + sdist)
+        run: python -m build --outdir dist server
+
+      - name: Publicar Release con artefactos
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.rbz
+            dist/*.whl
+            dist/*.tar.gz
+          generate_release_notes: true
+          fail_on_unmatched_files: true

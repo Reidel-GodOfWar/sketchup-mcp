@@ -466,6 +466,18 @@ Secuencia de referencia del roadmap (reanclada; ver `ROADMAP.md` §4.1):
 
 No saltar una fase ni declarar una versión terminada sin cumplir sus criterios.
 
+### 17.2. Publicación escalonada: cada paso terminado se etiqueta y se instala
+
+El usuario prueba el progreso **instalando cada entrega encima de la anterior** (Extension Manager de SketchUp → *Install Extension* con el `.rbz` nuevo; la actualización sustituye la versión instalada). Por eso el desarrollo se cierra así en cada paso/fase:
+
+1. Cumplir los criterios de aceptación de la fase (§ 14 y `ROADMAP.md`), suite completa en verde (Python + Ruby) y documentación sincronizada (§ 17).
+2. Commit final de la fase con la versión sincronizada en todos los puntos (`ROADMAP.md` §4.2).
+3. Etiqueta anotada `vX.Y.Z` sobre ese commit y push de `main` y de la etiqueta.
+4. El push de la etiqueta `v*` dispara `.github/workflows/release.yml`: ejecuta TODA la suite como puerta, construye el `.rbz` (`scripts/build_rbz.sh`) y el `wheel`+`sdist` del servidor (`python -m build`), y publica la Release de GitHub con los tres artefactos adjuntos.
+5. Nunca etiquetar un commit con CI en rojo ni reutilizar un número de versión ya publicado; si algo falla tras etiquetar, corregir y publicar `X.Y.Z+1`.
+
+Artefactos de cada Release: `sketchup_mcp_plugin-X.Y.Z.rbz` (instalable en SketchUp), `sketchup_mcp_server-X.Y.Z-py3-none-any.whl` y `sketchup_mcp_server-X.Y.Z.tar.gz` (servidor MCP vía `pip install`).
+
 ---
 
 ## 18. Plantilla obligatoria para implementar una función
