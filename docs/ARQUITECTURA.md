@@ -18,13 +18,17 @@ El sistema tiene tres procesos que colaboran:
 | Archivo | Responsabilidad |
 | --- | --- |
 | `sketchup_mcp.rb` | Punto de entrada; define `loaded?`/`mark_loaded!` y **después** registra la extensión (el registro carga `main.rb` de forma síncrona mientras este módulo aún se define — issue #1) |
-| `sketchup_mcp/main.rb` | Menú *Extensiones → SketchUp MCP*, arranque idempotente, ajustes persistentes |
-| `sketchup_mcp/server.rb` | Servidor TCP: hilos lectores + cola + poller del hilo principal |
+| `sketchup_mcp/main.rb` | Menú *Extensiones → SketchUp MCP* (incluye el submenú HTTP LAN), arranque idempotente, ajustes persistentes |
+| `sketchup_mcp/server.rb` | Servidor TCP: hilos lectores + cola compartida + poller del hilo principal; emisión de progreso |
+| `sketchup_mcp/http_server.rb` | v1.4: servidor HTTP con token para LAN (health/command, ndjson chunked) |
 | `sketchup_mcp/json_min.rb` | Parser/serializador JSON propio (el Ruby de Windows no incluye `json`) |
 | `sketchup_mcp/commands.rb` | Registro de comandos + utilidades + comandos de contexto |
 | `sketchup_mcp/commands_geometry.rb` | Dibujo, primitivas, transformaciones |
 | `sketchup_mcp/commands_scene.rb` | Capas, materiales, componentes, cámara, escenas, archivos, Ruby |
-| `sketchup_mcp/commands_extras.rb` | v1.1.0: follow me, visibilidad/nombres, versiones y batch atómico |
+| `sketchup_mcp/commands_extras.rb` | v1.1.0: follow me, visibilidad/nombres, versiones y batch atómico (con progreso desde v1.4) |
+| `sketchup_mcp/commands_v12.rb` / `commands_booleans.rb` | v1.2.0 (matrices, selección, cotas...) / v1.3.0 (booleanas) |
+| `sketchup_mcp/solid_ops.rb` | Motor CSG en Ruby puro: cortes, clasificación por paridad de rayos, fusión coplanaria y aceleración por bboxes (v1.4) |
+| `sketchup_mcp/commands_models.rb` | v1.4: multi-modelo y estado del servidor |
 
 ### El problema del threading de SketchUp
 
@@ -63,6 +67,36 @@ Una petición por línea, una respuesta por línea:
 - Errores de Ruby se capturan con `backtrace` acortado (6 frames).
 - Desde v1.1.0 existe `batch`: varios comandos dentro de la MISMA operación
   deshacible; si uno falla, `abort_operation` revierte todo el lote.
+- Desde v1.4, una petión con `"progress": true` puede recibir antes de la
+  respuesta líneas de **notificación de progreso** (sin `id`):
+
+```json
+→ {"id": 2, "command": "batch", "args": {...}, "progress": true}
+← {"progress": {"step": 1, "total": 4, "command": "add_box", "percent": 0.0}}
+← {"progress": {"step": 2, "total": 4, "command": "draw_face", "percent": 25.0}}
+← {"id": 2, "ok": true, "result": {"executed": 4, ...}}
+```
+
+El bridge las reenvía como notificaciones MCP (`notifications/progress`
+con el `progressToken` del cliente y mensajes de logging). Los clientes que
+no enviaron `progressToken` no reciben nada distinto.
+
+### Transporte HTTP con token (v1.4, LAN)
+
+`http_server.rb` añade un segundo transporte para controlar SketchUp desde
+otra máquina de la red: `GET /health` (vida, sin token) y `POST /command`
+con `Authorization: Bearer <token>` (o `X-SketchUp-Token`), cuerpo
+`{"id", "command", "args", "progress"}` y respuesta `application/x-ndjson`
+con `Transfer-Encoding: chunked` (una línea JSON por chunk: progresos y,
+  al final, la respuesta con `id`). Sin token configurado el servidor no
+  arranca; la comparación es por digest SHA-256.
+
+Los dos servidores (TCP y HTTP) desembocan en la MISMA cola de comandos
+(`Server.queue`), de modo que todo se sigue ejecutando en el hilo
+principal de SketchUp a través del poller — la API Ruby no es thread-safe
+y ningún hilo de red toca el modelo. El `Request` lleva un *sink* (el
+socket TCP o un adaptador que encola chunks HTTP) al que se escriben
+respuestas y progresos.
 
 ### Por qué un JSON propio
 
@@ -76,20 +110,31 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `__main__.py` | CLI (`python -m sketchup_mcp_server`), transporte stdio/HTTP/SSE |
-| `bridge.py` | Cliente TCP: socket persistente, reintento, correlación por id |
+| `__main__.py` | CLI (`python -m sketchup_mcp_server`), transporte stdio/HTTP/SSE, configuración del bridge (args + `SKETCHUP_MCP_*`) |
+| `bridge.py` | Cliente TCP/HTTP: socket persistente, reintento, correlación por id, progreso y heartbeat |
 | `core.py` | Instancia `FastMCP`, conversión de unidades (m/cm/mm/ft/in → pulgadas) |
 | `tools_geometry.py` | Herramientas MCP de dibujo/geometría |
 | `tools_scene.py` | Herramientas MCP de escena/gestión |
 | `tools_extras.py` | v1.1.0: herramientas nuevas + recursos y prompts MCP |
+| `tools_v12.py` / `tools_booleans.py` / `tools_templates.py` | v1.2.0 / v1.3.0 (matrices, estilos... / booleanas / plantillas) |
+| `tools_models.py` | v1.4: multi-modelo y diagnóstico |
+| `templates.py` | Definición de las plantillas paramétricas (expansión a batch) |
 
-### Bridge TCP
+### Bridge TCP/HTTP
 
-- Un único socket con `threading.Lock` (los clientes MCP pueden ser
-  concurrentes; el lock serializa las llamadas hacia SketchUp).
-- Reconexión automática (un reintento) si la conexión se perdió.
-- `BridgeError` traduce los errores del plugin a excepciones Python que
-  FastMCP devuelve al cliente como `isError: true` con el mensaje.
+- Un único lock (`threading.Lock`) serializa las llamadas hacia SketchUp
+  (los clientes MCP pueden ser concurrentes).
+- Reconexión automática (un reintento) si la conexión se perdió; los
+  errores lógicos (`ok: false`) NO reconectan, solo se propagan.
+- **Heartbeat** (v1.4): hilo demonio que hace ping cada 15 s con try-lock
+  (nunca compite con llamadas en curso); si SketchUp no responde, cierra
+  el socket para forzar reconexión y cuenta la caída
+  (`get_bridge_status`). `SKETCHUP_MCP_HEARTBEAT=0` lo desactiva.
+- **Progreso** (v1.4): `call(..., on_progress=...)` recibe las líneas
+  `{"progress": ...}` del plugin; `run_batch` las convierte en
+  notificaciones MCP de progreso/logging.
+- En transporte HTTP cada llamada es un `POST /command` con Bearer token;
+  `/health` sirve de probe de conexión.
 
 ### Unidades
 

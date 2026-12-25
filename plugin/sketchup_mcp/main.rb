@@ -1,13 +1,15 @@
 # main.rb — Arranque, menú y panel del plugin SketchUp MCP.
 #
+# v1.4: además del servidor TCP local (127.0.0.1), puede arrancar un
+# servidor HTTP autenticado con token para usar el plugin desde otra
+# máquina de la LAN (Extensiones → SketchUp MCP → Servidor HTTP (LAN)).
+#
 # This software is released under the MIT License.
 
 require File.join(File.dirname(__FILE__), 'json_min')
 require File.join(File.dirname(__FILE__), 'server')
+require File.join(File.dirname(__FILE__), 'http_server')
 require File.join(File.dirname(__FILE__), 'commands')
-require File.join(File.dirname(__FILE__), 'commands_geometry')
-require File.join(File.dirname(__FILE__), 'commands_scene')
-require File.join(File.dirname(__FILE__), 'commands_booleans')
 
 module SketchupMCP
   # Se ejecuta al cargar el plugin en cada arranque de SketchUp.
@@ -15,11 +17,16 @@ module SketchupMCP
     @server = Server.new(load_setting('port', DEFAULT_PORT))
     build_menu
     start_if_configured
+    start_http_if_configured
     true
   end
 
   def self.server
     @server
+  end
+
+  def self.http_server
+    @http_server
   end
 
   # ------------------------------------------------------------------
@@ -34,6 +41,16 @@ module SketchupMCP
     menu.add_separator
     menu.add_item('Estado del servidor...') { show_status }
     menu.add_item('Cambiar puerto...') { change_port }
+    menu.add_separator
+
+    http = menu.add_submenu('Servidor HTTP (LAN)')
+    http.add_item('Activar servidor HTTP') { start_http_server }
+    http.add_item('Detener servidor HTTP') { stop_http_server }
+    http.add_separator
+    http.add_item('Configurar token de acceso...') { configure_http_token }
+    http.add_item('Cambiar puerto HTTP...') { change_http_port }
+    http.add_item('Ver dirección y token...') { show_http_info }
+
     menu.add_separator
     menu.add_item('Probar conexión (ping)') { test_ping }
     menu.add_separator
@@ -64,13 +81,148 @@ module SketchupMCP
     end
   end
 
+  # ------------------------------------------------------------------
+  # Servidor HTTP (LAN) — v1.4
+  # ------------------------------------------------------------------
+
+  def self.start_http_server(interactive = true)
+    token = load_setting('http_token', '').to_s
+    if token.empty?
+      token = prompt_http_token
+      return if token.nil? # cancelado
+      save_setting('http_token', token)
+    end
+    port = load_setting('http_port', DEFAULT_HTTP_PORT).to_i
+    bind = load_setting('http_bind', '0.0.0.0').to_s
+    @http_server = HttpServer.new(port: port, token: token, bind: bind)
+    if @http_server.start
+      save_setting('http_enabled', true)
+      if interactive
+        UI.messagebox(
+          "Servidor HTTP activo en #{bind}:#{port}\n\n" \
+          "Desde otra máquina de la LAN:\n" \
+          "  GET  http://#{lan_ip}:#{port}/health\n" \
+          "  POST http://#{lan_ip}:#{port}/command\n" \
+          "  Cabecera: Authorization: Bearer <token>\n\n" \
+          'Consulta el token en «Ver dirección y token...».',
+          MB_OK
+        )
+      end
+    elsif interactive
+      UI.messagebox('No se pudo activar el servidor HTTP (¿puerto en uso?).', MB_OK)
+    end
+  end
+
+  def self.stop_http_server
+    if @http_server && @http_server.stop
+      save_setting('http_enabled', false)
+      UI.messagebox('Servidor HTTP detenido.', MB_OK)
+    else
+      UI.messagebox('El servidor HTTP no estaba activo.', MB_OK)
+    end
+  end
+
+  def self.configure_http_token
+    result = UI.inputbox(
+      ['Token de acceso (mínimo 8 caracteres):'],
+      [load_setting('http_token', '').to_s],
+      'Token del servidor HTTP (LAN)'
+    )
+    return if result.nil? # cancelado
+    token = result[0].to_s.strip
+    if token.length < 8
+      UI.messagebox('El token debe tener al menos 8 caracteres.', MB_OK)
+      return
+    end
+    save_setting('http_token', token)
+    was_running = @http_server && @http_server.running?
+    @http_server.stop if was_running
+    @http_server = HttpServer.new(
+      port: load_setting('http_port', DEFAULT_HTTP_PORT).to_i,
+      token: token,
+      bind: load_setting('http_bind', '0.0.0.0').to_s
+    )
+    @http_server.start if was_running
+    UI.messagebox(
+      "Token guardado.\n\n#{'Servidor HTTP reiniciado con el nuevo token.' if was_running}",
+      MB_OK
+    )
+  end
+
+  def self.change_http_port
+    result = UI.inputbox(
+      ['Puerto HTTP (1024-65535):'],
+      [load_setting('http_port', DEFAULT_HTTP_PORT).to_s],
+      'Puerto del servidor HTTP (LAN)'
+    )
+    return if result.nil?
+    port = result[0].to_i
+    unless port.between?(1024, 65_535)
+      UI.messagebox('Puerto inválido: debe estar entre 1024 y 65535.', MB_OK)
+      return
+    end
+    save_setting('http_port', port)
+    was_running = @http_server && @http_server.running?
+    @http_server.stop if was_running
+    @http_server = HttpServer.new(
+      port: port,
+      token: load_setting('http_token', '').to_s,
+      bind: load_setting('http_bind', '0.0.0.0').to_s
+    ) if was_running
+    @http_server.start if was_running
+    UI.messagebox("Puerto HTTP cambiado a #{port}.", MB_OK)
+  end
+
+  def self.show_http_info
+    running = @http_server && @http_server.running?
+    token = load_setting('http_token', '').to_s
+    UI.messagebox(
+      "Servidor HTTP (LAN): #{running ? 'ACTIVO' : 'DETENIDO'}\n" \
+      "Puerto: #{load_setting('http_port', DEFAULT_HTTP_PORT)}\n" \
+      "Interfaz: #{load_setting('http_bind', '0.0.0.0')}\n" \
+      "IP de esta máquina: #{lan_ip}\n\n" \
+      "Endpoint: http://#{lan_ip}:#{load_setting('http_port', DEFAULT_HTTP_PORT)}/command\n" \
+      "Token: #{token.empty? ? '(sin configurar)' : token}\n\n" \
+      'Usa el token en la configuración del cliente IA ' \
+      '(SKETCHUP_MCP_TOKEN).',
+      MB_OK
+    )
+  end
+
+  def self.prompt_http_token
+    require 'securerandom'
+    suggestion = SecureRandom.hex(12)
+    result = UI.inputbox(
+      ['Token de acceso para la LAN:'],
+      [suggestion],
+      'Token del servidor HTTP (LAN)'
+    )
+    return nil if result.nil?
+    token = result[0].to_s.strip
+    UI.messagebox('El token debe tener al menos 8 caracteres.', MB_OK) if token.length < 8
+    token.length >= 8 ? token : nil
+  end
+
+  # Primera IPv4 no-loopback de esta máquina (informativo; puede fallar en
+  # equipos sin red — se ignora con elegancia).
+  def self.lan_ip
+    Socket.ip_address_list.find { |a| a.ipv4? && !a.ip_address.start_with?('127.') }
+          .ip_address.to_s
+  rescue StandardError
+    '(desconocida)'
+  end
+
   def self.show_status
     s = @server.status
-    state = s[:running] ? "ACTIVO" : "DETENIDO"
+    h = @http_server ? @http_server.status : { running: false }
+    state = s[:running] ? 'ACTIVO' : 'DETENIDO'
+    hstate = h[:running] ? 'ACTIVO' : 'DETENIDO'
     UI.messagebox(
-      "Servidor MCP: #{state}\n" \
+      "Servidor MCP (TCP local): #{state}\n" \
       "Puerto: #{s[:port]}\n" \
       "Clientes conectados: #{s[:clients]}\n\n" \
+      "Servidor HTTP (LAN): #{hstate}\n" \
+      "Puerto HTTP: #{h[:port] || DEFAULT_HTTP_PORT}\n\n" \
       "Comandos disponibles: #{Commands.names.length}",
       MB_OK
     )
@@ -137,6 +289,18 @@ module SketchupMCP
     @server.start if load_setting('autostart', true)
   end
 
+  def self.start_http_if_configured
+    return unless load_setting('http_enabled', false)
+    token = load_setting('http_token', '').to_s
+    return if token.empty? # sin token no hay servidor HTTP (seguridad)
+    @http_server = HttpServer.new(
+      port: load_setting('http_port', DEFAULT_HTTP_PORT).to_i,
+      token: token,
+      bind: load_setting('http_bind', '0.0.0.0').to_s
+    )
+    @http_server.start
+  end
+
   def self.load_setting(key, default)
     val = Sketchup.read_default('sketchup_mcp', key)
     val.nil? ? default : val
@@ -155,4 +319,3 @@ unless SketchupMCP.loaded?
   SketchupMCP.mark_loaded!
   SketchupMCP.bootstrap
 end
-

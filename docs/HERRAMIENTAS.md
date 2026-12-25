@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-78 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+88 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
@@ -139,9 +139,9 @@ Notas:
 - `get_view_screenshot` acepta `include_image=True` para devolver la imagen
   en base64 (se omite si pesa > 8 MB).
 - `run_batch` usa los **nombres del protocolo del plugin** (`add_box`,
-  `draw_edge`, `move_entity`, ...), no los de las herramientas MCP, y de
-  momento no puede referenciar el resultado de un paso anterior dentro del
-  mismo lote.
+  `draw_edge`, `move_entity`, ...), no los de las herramientas MCP; desde
+  v1.3.0 los argumentos pueden usar `{"$ref": N}` para reutilizar la
+  entidad devuelta por el paso N (0-based) del mismo lote.
 - Los errores de capas/materiales/escenas/definiciones incluyen ahora la
   lista de opciones disponibles, para que el modelo se autocorrija en el
   siguiente intento.
@@ -207,6 +207,71 @@ Con `add=True` se acumula sobre la selección actual en vez de reemplazarla.
 devuelve `next_cursor` mientras queden entidades — imprescindible en
 modelos grandes. Los tipos `text`, `dimension` y `section_plane` ahora se
 listan correctamente.
+
+## Novedades v1.3.0
+
+### Operaciones booleanas (motor CSG propio)
+
+| Herramienta | Descripción |
+| --- | --- |
+| `boolean_union(entity_a, entity_b, keep_originals?, result_name?, merge_faces?)` | Une dos sólidos (como los Solid Tools) |
+| `boolean_subtract(target, tool, keep_originals?, result_name?, merge_faces?)` | Resta `tool` de `target`: huecos, ventanas, cavidades |
+| `boolean_intersect(entity_a, entity_b, keep_originals?, result_name?, merge_faces?)` | Solo la parte común a ambos sólidos |
+
+Ambos sólidos deben ser grupos/componentes cerrados (manifold). El
+resultado es un grupo nuevo; por defecto los originales se borran (como
+los Solid Tools nativos). El volumen se reporta en in³/m³/ft³ junto con
+`manifold` y avisos que permiten a la IA autocorregirse.
+
+### Plantillas paramétricas
+
+| Herramienta | Descripción |
+| --- | --- |
+| `build_from_template(template, params?, unit?, position?)` | Construye una pieza completa en un solo paso deshacible: `casa`, `edificio`, `mesa`, `silla`, `escalera`, `valla`, `estanteria`, `marco` |
+| `list_templates()` | Catálogo con parámetros, defaults y rangos (autodescubrible por la IA) |
+
+### Placeholders `$ref` en `run_batch`
+
+Los argumentos de cada paso pueden usar `{"$ref": N}` (índice 0-based) para
+referenciar la entidad devuelta por el paso N: crear grupo → caja dentro →
+restar hueco sin conocer entityIDs de antemano.
+
+## Novedades v1.4.0
+
+### Multi-modelo y diagnóstico
+
+| Herramienta | Descripción |
+| --- | --- |
+| `list_models()` | Documentos abiertos: título, ruta, activo, cambios sin guardar |
+| `activate_model(index?, title?, path?)` | Cambia el modelo activo (best-effort según versión; la respuesta guía si no es posible) |
+| `close_model(index?, title?, force?)` | Cierra un documento; rechaza si hay cambios sin guardar salvo `force` |
+| `get_server_status()` | Estado de los servidores TCP y HTTP del plugin + versiones |
+| `get_bridge_status()` | Conexión desde el lado del servidor MCP: transporte, último latido, caídas, peticiones |
+
+### Progreso y conexión
+
+- `run_batch` emite **notificaciones de progreso MCP** por paso cuando el
+  cliente envía `progressToken`; también mensajes de logging. En clientes
+  sin soporte no cambia nada.
+- El bridge mantiene un **heartbeat** (ping cada 15 s por defecto;
+  `SKETCHUP_MCP_HEARTBEAT=0` lo desactiva) que detecta caídas de SketchUp
+  y reconecta solo.
+- **Transporte HTTP con token (LAN)**: `--sketchup-transport http
+  --sketchup-host <ip> --sketchup-token <t>` (o `SKETCHUP_MCP_TRANSPORT/HOST/TOKEN`)
+  para controlar SketchUp desde otra máquina. Ver README §«Control desde
+  otra máquina (LAN)».
+
+### Motor booleano más limpio y rápido
+
+- **Fusión coplanaria** (por defecto, `merge_faces: false` la desactiva):
+  las caras troceadas por los cortes se re-fusionan — una resta con
+  herramienta circular deja la tapa en UNA cara con agujero. El resultado
+  reporta `faces_merged` y `merge_reverted`.
+- **Caras curvas densas**: aceleración por cajas envolventes (cortes,
+  clasificación y uniformización) — cilindros de 96+ segmentos ~21× más
+  rápidos.
+- Recetas `execute_ruby` para casos degenerados en
+  [RECETAS_RUBY.md](RECETAS_RUBY.md).
 
 ## Ejemplos de invocación (lo que ve la IA)
 

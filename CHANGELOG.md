@@ -4,6 +4,101 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.4.0] — 2026-12-25
+
+El resto del roadmap de mediano plazo: progreso MCP + heartbeat, LAN con
+HTTP y token, multi-modelo y motor booleano más limpio y rápido. Cambios
+100 % aditivos: todo lo de v1.3.0 sigue funcionando igual.
+
+### Añadido
+
+- **Notificaciones de progreso MCP**: `run_batch` emite
+  `notifications/progress` (con `progressToken` del cliente) y mensajes de
+  logging por cada paso ejecutado. El protocolo del plugin añade líneas
+  `{"progress": {...}}` (sin id) antes de la respuesta cuando la petición
+  pide `"progress": true`; funcionan igual por TCP y por HTTP. Los clientes
+  sin soporte de progreso no se ven afectados.
+- **Heartbeat del bridge**: ping automático cada 15 s (configurable con
+  `SKETCHUP_MCP_HEARTBEAT`; `0` lo desactiva) que detecta caídas de
+  SketchUp entre comandos, cierra el socket muerto y fuerza la
+  reconexión en la siguiente llamada. Nunca bloquea llamadas en curso
+  (try-lock) y expone contadores en la nueva herramienta.
+- **Transporte HTTP con token (LAN)**: servidor HTTP dentro del plugin
+  (`http_server.rb`, sin dependencias, HTTP/1.1 con keep-alive y respuestas
+  chunked ndjson) para controlar SketchUp desde otra máquina de la red:
+  `GET /health` (vida, sin token) y `POST /command` con
+  `Authorization: Bearer <token>` (o `X-SketchUp-Token`). El token se
+  configura desde el menú (*Servidor HTTP (LAN) → Configurar token...*)
+  y se compara por digest SHA-256; **el servidor no arranca sin token**.
+  El bridge Python lo usa con `--sketchup-transport http
+  --sketchup-host <ip> --sketchup-token <t>` o las variables
+  `SKETCHUP_MCP_TRANSPORT/HOST/TOKEN`. Los comandos siguen ejecutándose
+  en el hilo principal de SketchUp (misma cola que el TCP).
+- **Multi-modelo**: `list_models` (documentos abiertos con título/ruta/
+  activo/modificado), `activate_model` (best-effort: la Ruby API no
+  garantiza el cambio de documento activo; cascade `activate!` /
+  `active_model=` y, si no existe, respuesta con las alternativas) y
+  `close_model` (rechaza cerrar con cambios sin guardar salvo `force`,
+  nunca muestra diálogos que bloquearían el hilo principal).
+- **Diagnóstico**: `get_server_status` (estado TCP + HTTP + versiones del
+  plugin) y `get_bridge_status` (transporte, último latido, caídas
+  detectadas, peticiones enviadas) para que la IA depure la conexión sola.
+- **Motor booleano — fusión coplanaria**: nueva fase tras la decisión que
+  re-fusiona las caras coplanarias del resultado conectadas por aristas
+  (unión-find sobre aristas canceladas, encadenado de fronteras,
+  clasificación de bucles por área con signo y reparto de agujeros por
+  contención). Una resta con herramienta circular deja la tapa en UNA
+  cara con agujero en vez de decenas de gajos; red de seguridad que
+  revierte la fusión si cambia el volumen o rompe el manifold (se reporta
+  `faces_merged` y `merge_reverted`; `merge_faces: false` la desactiva).
+- **Motor booleano — caras curvas densas**: aceleración por cajas
+  envolventes: descarte de pares de caras sin solape en la fase de
+  cortes, descarte por caja global del sólido en la clasificación y
+  índice por X en `uniform_fragments!`. Un cilindro de 96 segmentos
+  atravesando una placa pasa de ~165 s a ~4 s (21×) con idéntico
+  resultado. Las líneas de corte quedan acotadas al segmento de solape
+  real entre caras (antes cortaban la línea infinita).
+- **Recetas Ruby documentadas** (`docs/RECETAS_RUBY.md`): verificar y
+  reparar sólidos, localizar aristas abiertas, fusionar caras coplanarias
+  de geometría importada, reducir densidad de curvas, casos degenerados
+  (sólidos que solo se tocan), voltear normales y diagnosticar los
+  servidores del plugin.
+
+### Corregido
+
+- **Volumen de caras con agujero** (latente en v1.3.0, destapado por la
+  fusión): `shell_volume` restaba el abanico del agujero cuando la
+  convención del motor (agujeros orientados al revés que el contorno)
+  exige sumarlo algebraicamente. Además `prepare_faces` ahora se ejecuta
+  antes de `normalize_orientation!` (que recalcula los datos derivados
+  al voltear), de modo que la orientación se decide con la convención ya
+  aplicada. Ninguna herramienta de v1.3.0 generaba caras con agujero, por
+  lo que no afectaba a resultados anteriores.
+
+### Cambiado
+
+- Versiones sincronizadas a 1.4.0 (plugin, servidor Python,
+  `build_rbz.sh`, `pyproject.toml`); 82 → 86 comandos Ruby y 83 → 88
+  herramientas MCP.
+- El servidor TCP del plugin comparte ahora la cola de comandos con el
+  servidor HTTP (refactor de `Request` con sinks); el protocolo TCP
+  existente no cambia (líneas JSON idénticas).
+
+### Tests
+
+- 166 → 194 tests Python (+28): E2E de progreso por TCP y HTTP, transporte
+  HTTP completo (health, 401/404, token erróneo, chunked ndjson,
+  errores), multi-modelo (listar/activar/cerrar con protección de cambios),
+  heartbeat (latidos frescos, desactivación), fusión coplanaria por el
+  protocolo (activada, desactivada, conservación de volumen, caso sin
+  fusión necesaria) y ciclo MCP stdio con `progressToken` real (notificaciones
+  `notifications/progress` con step/total).
+- 25 → 35 tests del motor en Ruby puro (`test_solid_ops_v14.rb`): fusión
+  directa y a través de booleanas, convención de volumen con agujeros,
+  pliegues que no deben fusionarse, cilindros densos de 48 y 96 lados con
+  volúmenes analíticos, unión de cilindros cruzados y unit test del
+  descarte por caja en rayos.
+
 ## [1.3.0] — 2026-12-25
 
 El roadmap de mediano plazo (booleanas, plantillas paramétricas y $ref).

@@ -73,6 +73,7 @@ module SketchupMCP
       unless list.is_a?(Array) && !list.empty?
         raise ArgumentError, "'commands' debe ser un array no vacío de {command, args}"
       end
+      wants_progress = !Server.current_request.nil? && Server.current_request.wants_progress
       results = []
       list.each_with_index do |item, idx|
         unless item.is_a?(Hash) && item.key?('command')
@@ -81,6 +82,16 @@ module SketchupMCP
         handler = Commands.handler(item['command'])
         if handler.nil?
           raise ArgumentError, "Comando desconocido en batch[#{idx}]: #{item['command']}"
+        end
+        # v1.4: notificación de progreso por paso (solo si el cliente la
+        # pidió con "progress": true en la petición).
+        if wants_progress
+          Server.emit_progress(
+            step: idx + 1,
+            total: list.length,
+            command: item['command'],
+            percent: ((idx).to_f / list.length * 100.0).round(1)
+          )
         end
         begin
           resolved = resolve_refs(item['args'] || {}, results, idx)

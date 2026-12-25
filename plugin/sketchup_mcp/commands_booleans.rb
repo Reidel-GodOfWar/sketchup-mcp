@@ -58,8 +58,10 @@ module SketchupMCP
       faces_a = SolidOps.extract_faces(entity_a, "'#{entity_name_safe(entity_a)}' (entity_a)")
       faces_b = SolidOps.extract_faces(entity_b, "'#{entity_name_safe(entity_b)}' (entity_b)")
 
-      # 2. Motor CSG
-      res = SolidOps.boolean(faces_a, faces_b, op)
+      # 2. Motor CSG (v1.4: fusión de caras coplanarias del resultado,
+      #    activable/desactivable con merge_faces; por defecto activada)
+      res = SolidOps.boolean(faces_a, faces_b, op,
+                             merge: args['merge_faces'] != false)
 
       # 3. Resultado vacío (p. ej. intersección de sólidos disjuntos)
       if res[:empty]
@@ -71,6 +73,7 @@ module SketchupMCP
           faces: 0,
           kept_from_a: 0,
           kept_from_b: 0,
+          faces_merged: 0,
           originals_kept: keep_originals,
           note: 'La operación no produce geometría (¿los sólidos no se tocan?)'
         }
@@ -115,6 +118,8 @@ module SketchupMCP
         faces: created.length,
         kept_from_a: res[:kept_from_a],
         kept_from_b: res[:kept_from_b],
+        faces_merged: res[:faces_merged],
+        merge_reverted: res[:merge_reverted] == true,
         originals_erased: erased,
         warnings: res[:warnings] + rebuild_warnings
       }

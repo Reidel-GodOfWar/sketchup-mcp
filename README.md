@@ -5,10 +5,10 @@
 Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometría en tu SketchUp real, con todas las operaciones deshacibles (Ctrl+Z) y visibles en pantalla.
 
 ```
-┌──────────────────┐   MCP (stdio)   ┌───────────────────┐   TCP local    ┌─────────────────────┐
-│  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄────────────► │  Plugin Ruby        │
-│  (Claude, ...)   │   JSON-RPC      │  (Python)         │  JSON-lines    │  (dentro de         │
-│                  │                 │  83 herramientas  │  :9871         │   SketchUp Pro)     │
+┌──────────────────┐   MCP (stdio)   ┌───────────────────┐  TCP local o    ┌─────────────────────┐
+│  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄─────────────► │  Plugin Ruby        │
+│  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP+token LAN │  (dentro de         │
+│                  │                 │  88 herramientas  │  JSON-lines     │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -16,14 +16,20 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 
 - **Modelado guiado por IA**: cajas, cilindros, esferas, conos, caras, líneas, arcos, polígonos, textos con estilo (color, fuente, negrita).
 - **Extrusión y edición**: push/pull, offset, mover, rotar, escalar, reflejar, borrar.
-- **Operaciones booleanas**: `boolean_union`, `boolean_subtract` e `boolean_intersect` entre sólidos (motor CSG propio en Ruby puro, porque la Ruby API no expone los Solid Tools): huecos de puertas y ventanas, cavidades, fusiones y cortes — como los Solid Tools nativos, con un solo paso de deshacer.
+- **Operaciones booleanas**: `boolean_union`, `boolean_subtract` e `boolean_intersect` entre sólidos (motor CSG propio en Ruby puro, porque la Ruby API no expone los Solid Tools): huecos de puertas y ventanas, cavidades, fusiones y cortes — como los Solid Tools nativos, con un solo paso de deshacer. Desde v1.4 el resultado se **limpia automáticamente**: las caras coplanarias troceadas por los cortes se re-fusionan (una tapa con agujero circular queda en UNA cara, no en decenas de gajos) y el motor soporta caras curvas de alta densidad (cilindros de 96+ segmentos) con aceleración por cajas envolventes.
 - **Plantillas paramétricas**: `build_from_template` construye piezas completas de una vez (casa con puerta y ventanas, edificio, mesa, silla, escalera, valla, estantería, marco) con parámetros en metros y validación que guía a la IA; `list_templates` descubre el catálogo.
 - **Matrices de copias**: `array_copy` lineal y `array_copy_radial` radial — columnas, vallas, escaleras o pilares alrededor de una mesa en un solo paso.
 - **Organización**: grupos, componentes, capas (crear/ocultar/mover entidades), materiales, ocultar/renombrar entidades, selección masiva por tipo, capa o caja 3D.
 - **Barridos y lotes**: `follow_me` para perfiles barridos (tuberías, molduras,
   barandillas) y `run_batch` para ejecutar varios comandos en una sola
   llamada atómica (un solo paso de deshacer), con placeholders `{"$ref": N}`
-  que reutilizan la entidad devuelta por pasos anteriores.
+  que reutilizan la entidad devuelta por pasos anteriores y **notificaciones
+  de progreso MCP** en clientes que las soporten (v1.4).
+- **Multi-modelo** (v1.4): `list_models` enumera los documentos abiertos,
+  `activate_model` cambia el activo (donde la API lo permite) y
+  `close_model` cierra con protección de cambios sin guardar.
+- **Diagnóstico** (v1.4): `get_server_status` (servidores TCP/HTTP del plugin)
+  y `get_bridge_status` (conexión, latidos y caídas detectadas).
 - **Documentación**: cotas lineales (`add_dimension`), planos de sección
   (`add_section_plane`) y textos anotados — plantas, cortes y alzados.
 - **Presentación**: estilos visuales (`set_style`), sombras solares por
@@ -31,18 +37,18 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 83 herramientas.
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 88 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + 82 comandos |
-| `server/` | Servidor MCP en Python (FastMCP) — 83 herramientas, bridge TCP |
-| `clients/` | Configs listos para Claude Desktop, opencode y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 166 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.3.0) y 25 del motor booleano en Ruby puro |
-| `docs/` | Arquitectura y catálogo detallado de herramientas |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP con token, 86 comandos |
+| `server/` | Servidor MCP en Python (FastMCP) — 88 herramientas, bridge TCP/HTTP con heartbeat |
+| `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
+| `tests/` | Mock de SketchUp en Ruby + 194 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.4.0) y 35 del motor booleano en Ruby puro |
+| `docs/` | Arquitectura, catálogo de herramientas y recetas Ruby |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
 
@@ -51,7 +57,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.3.0.rbz`.
+3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.4.0.rbz`.
 4. Acepta el aviso de seguridad (es código local y de código abierto).
 5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
 
@@ -80,6 +86,52 @@ Copia la config correspondiente de [`clients/`](clients/README.md):
 2. En tu cliente IA: *"Haz ping a SketchUp"* → debe responder `connected: true`.
 3. Prueba: *"Crea un cubo de 2 metros de lado en el origen"*.
 
+## Control desde otra máquina (LAN) — opcional, v1.4
+
+Por defecto todo es local (127.0.0.1). Si quieres controlar SketchUp desde
+**otro equipo de tu red** (p. ej. un servidor con la IA):
+
+1. **En el equipo con SketchUp**: *Extensiones → SketchUp MCP → Servidor HTTP
+   (LAN) → Activar servidor HTTP*. La primera vez se genera un **token** de
+   acceso (mínimo 8 caracteres; consúltalo en *Ver dirección y token...*).
+2. **En el equipo con el cliente IA**: añade a la config del servidor MCP
+   (o a las variables de entorno) el transporte HTTP y el token:
+
+```json
+{
+  "mcp": {
+    "sketchup": {
+      "type": "local",
+      "command": ["python", "-m", "sketchup_mcp_server",
+                  "--sketchup-transport", "http",
+                  "--sketchup-host", "192.168.1.50",
+                  "--sketchup-token", "TU-TOKEN"],
+      "enabled": true
+    }
+  }
+}
+```
+
+   Equivalente con variables de entorno: `SKETCHUP_MCP_TRANSPORT=http`,
+   `SKETCHUP_MCP_HOST=192.168.1.50`, `SKETCHUP_MCP_TOKEN=TU-TOKEN`.
+3. **Protocolo**: `GET /health` (comprobación de vida, sin token) y
+   `POST /command` con cabecera `Authorization: Bearer <token>` y cuerpo
+   `{"id", "command", "args", "progress"}`; la respuesta es JSON-lines en
+   streaming con notificaciones de progreso. Ejemplo rápido:
+
+```bash
+curl http://192.168.1.50:9872/health
+curl -X POST http://192.168.1.50:9872/command \
+  -H "Authorization: Bearer TU-TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 1, "command": "ping", "args": {}}'
+```
+
+**Seguridad**: el servidor HTTP exige token (comparación por digest SHA-256)
+   y **no arranca sin uno**; sin embargo viaja en claro por la LAN — úsalo
+   solo en redes de confianza. El transporte TCP local sigue intacto y es el
+   predeterminado.
+
 ## Uso diario
 
 Con el plugin activo, simplemente conversa con tu IA:
@@ -102,12 +154,20 @@ Con el plugin activo, simplemente conversa con tu IA:
 > - "¿Qué plantillas hay y con qué parámetros?" → `list_templates`
 > - "Crea el suelo y la capa 'Estructura' de una sola vez" → `run_batch`
 > - "Oculta el mobiliario sin borrarlo" → `set_entity_visibility`
+> - "¿Qué documentos tengo abiertos y cuál está activo?" → `list_models`
+> - "Cierra este documento sin guardar" → `close_model` (con `force`)
+> - "¿Cómo va la conexión con SketchUp?" → `get_bridge_status`
 
 La IA ve la lista de herramientas con sus descripciones y decide qué llamar; tú puedes dirigirla paso a paso. Todo lo que haga queda en el historial de deshacer de SketchUp.
 
 ## Seguridad
 
-- El plugin escucha **solo en 127.0.0.1** (localhost): nadie exterior puede conectarse.
+- El servidor TCP escucha **solo en 127.0.0.1** (localhost): nadie exterior puede conectarse.
+- El servidor HTTP (opcional, para LAN) **exige token** y no arranca sin él;
+  el token se compara por digest SHA-256 y nunca se envía en las respuestas.
+- El bridge mantiene un **heartbeat** (ping cada 15 s por defecto,
+  configurable con `SKETCHUP_MCP_HEARTBEAT`; `0` lo desactiva) que detecta
+  caídas de SketchUp y reconecta automáticamente.
 - `execute_ruby` da acceso total a la Ruby API: úsalo solo con clientes de confianza.
 - Las operaciones se agrupan como operaciones deshacibles; Ctrl+Z revierte cualquier cambio.
 
@@ -157,6 +217,7 @@ python tests/test_bridge.py
 
 # Motor booleano en Ruby puro (sin SketchUp ni mock)
 ruby tests/test_solid_ops.rb
+ruby tests/test_solid_ops_v14.rb      # fusión coplanaria + curvas densas
 
 # E2E con mock de SketchUp (requiere ruby)
 RUBY_BIN=ruby python tests/test_e2e_protocol.py
@@ -165,6 +226,8 @@ RUBY_BIN=ruby python tests/test_e2e_extras.py
 RUBY_BIN=ruby python tests/test_mcp_extras.py
 RUBY_BIN=ruby python tests/test_e2e_v13.py   # booleanas + $ref
 RUBY_BIN=ruby python tests/test_mcp_v13.py   # ciclo MCP v1.3.0
+RUBY_BIN=ruby python tests/test_e2e_v14.py   # progreso, HTTP+token, multi-modelo, fusión
+RUBY_BIN=ruby python tests/test_mcp_v14.py   # ciclo MCP v1.4.0 + progressToken
 python tests/test_templates.py               # plantillas (sin mock)
 
 # Reempaquetar el .rbz tras cambiar el plugin
@@ -173,20 +236,22 @@ bash scripts/build_rbz.sh
 
 Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
 
-166 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
-ciclo MCP completo (initialize / tools/list / tools/call, recursos y prompts),
-la carga del plugin y las novedades de v1.1.0–v1.3.0 (fixes, batch + $ref,
-follow me, matrices, selección avanzada, cotas, secciones, estilos, sombras,
-render, biblioteca de componentes, paginación, regresión UTF-8, operaciones
-booleanas por el protocolo completo y plantillas paramétricas). El motor
-booleano añade 25 tests en Ruby puro con volúmenes analíticos exactos.
+194 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
+ciclo MCP completo (initialize / tools/list / tools/call, recursos, prompts y
+notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.4.0
+(fixes, batch + $ref, follow me, matrices, selección avanzada, cotas, secciones,
+estilos, sombras, render, biblioteca de componentes, paginación, regresión
+UTF-8, operaciones booleanas, plantillas paramétricas, transporte HTTP con
+token, multi-modelo y heartbeat). El motor booleano añade 35 tests en Ruby
+puro con volúmenes analíticos exactos.
 
 ## Limitaciones actuales
 
 - Requiere SketchUp **Pro de escritorio** (la versión web/Free no soporta Ruby).
 - `get_view_screenshot` devuelve la ruta del PNG por defecto; con `include_image=True` añade la imagen en base64 (para clientes con visión; se omite si pesa > 8 MB).
 - `undo`/`redo` usan acciones por nombre (`editUndo`/`editRedo`), por lo que funcionan igual en Windows y macOS.
-- Las operaciones booleanas requieren grupos/componentes cerrados (manifold; SketchUp los marca como «Sólido» en Entity Info). Un corte que atraviese exactamente un agujero de una cara es un caso degenerado: el resultado se reporta como no-manifold para que la IA pueda deshacer y reintentar con sólidos más simples.
+- Las operaciones booleanas requieren grupos/componentes cerrados (manifold; SketchUp los marca como «Sólido» en Entity Info). Un corte que atraviese exactamente un agujero de una cara es un caso degenerado: el resultado se reporta como no-manifold para que la IA pueda deshacer y reintentar con sólidos más simples (más recetas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
+- Multi-modelo: la Ruby API no garantiza el cambio de documento activo en todas las versiones/plataformas; `activate_model` lo intenta por cascada y, si no es posible, responde con las alternativas (enfocar la ventana del modelo, `open_model`, o ejecutar el plugin en la instancia que tiene ese modelo).
 
 ## Acerca del desarrollador
 

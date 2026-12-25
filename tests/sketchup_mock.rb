@@ -775,6 +775,9 @@ module Sketchup
     Dir.mkdir(dir) unless Dir.exist?(dir)
     dir
   end
+  # Multi-modelo (v1.4): en el mock hay un único documento; sirve para
+  # probar list_models/activate_model/close_model sin multi-documento real.
+  def self.models; [$mock_model]; end
 end
 
 module UI
@@ -833,6 +836,15 @@ $ui_messages = []
 $mock_port = ARGV[0] ? ARGV[0].to_i : 9872
 # main.rb arranca el servidor con el puerto guardado; forzamos el nuestro.
 $defaults[['sketchup_mcp', 'port']] = $mock_port
+
+# Opcional: ruby sketchup_mock.rb PUERTO [PUERTO_HTTP TOKEN_HTTP]
+# — arranca también el servidor HTTP con token (tests E2E del transporte).
+if ARGV[1] && ARGV[2]
+  $defaults[['sketchup_mcp', 'http_enabled']] = true
+  $defaults[['sketchup_mcp', 'http_port']] = ARGV[1].to_i
+  $defaults[['sketchup_mcp', 'http_token']] = ARGV[2]
+  $defaults[['sketchup_mcp', 'http_bind']] = '127.0.0.1'
+end
 
 require File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
 

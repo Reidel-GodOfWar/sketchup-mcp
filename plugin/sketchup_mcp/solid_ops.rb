@@ -27,6 +27,12 @@
 # agujero de una cara puede clasificar mal ese fragmento (caso degenerado;
 # el resultado se reporta como no-manifold para que la IA se autocorrija).
 #
+# v1.4: fase de FUSIÓN COPLANARIA tras la decisión — los fragmentos que
+# quedaron en un mismo plano (típicos tras una resta con caras curvas) se
+# re-fusionan en caras limpias (p. ej. una tapa con su agujero circular en
+# una sola cara); y aceleración por cajas envolventes (bounding boxes) para
+# sólidos con caras curvas de alta densidad (círculos de muchos segmentos).
+#
 # This software is released under the MIT License.
 
 module SketchupMCP
@@ -323,15 +329,55 @@ module SketchupMCP
     end
 
     # Aplica líneas de corte 2D a los fragmentos de una cara.
-    # frags: [{poly:, holes:}]; lines: [[p0, dir], ...]
+    # frags: [{poly:, holes:}]; lines: [[p0, dir, t_lo, t_hi], ...]
+    # Los cortes son por la LÍNEA completa, pero solo se aplica a los
+    # fragmentos cuya caja 2D toca el SEGMENTO de solape real entre las
+    # dos caras (t_lo..t_hi): los fragmentos lejanos no pueden contener
+    # puntos de cruce del otro sólido y se evita el estallido de slivers
+    # con caras curvas densas (cilindros de muchos segmentos).
     def apply_cut_lines(frags, lines, tol, min_area)
-      lines.each do |p0, dir|
+      lines.each do |p0, dir, t_lo, t_hi|
+        lo = t_lo.nil? ? -Float::INFINITY : t_lo
+        hi = t_hi.nil? ? Float::INFINITY : t_hi
+        if hi > lo
+          e1 = [p0[0] + dir[0] * lo, p0[1] + dir[1] * lo]
+          e2 = [p0[0] + dir[0] * hi, p0[1] + dir[1] * hi]
+          smin = [[e1[0], e2[0]].min - tol, [e1[1], e2[1]].min - tol]
+          smax = [[e1[0], e2[0]].max + tol, [e1[1], e2[1]].max + tol]
+        else
+          smin = [-Float::INFINITY, -Float::INFINITY]
+          smax = [Float::INFINITY, Float::INFINITY]
+        end
         frags = frags.flat_map do |fr|
-          cut_part_by_line(fr[:poly], fr[:holes], p0, dir, tol)
-                           .map { |poly, holes| { poly: poly, holes: holes } }
+          bmin, bmax = frag_bbox2d(fr)
+          if hi > lo && (bmax[0] < smin[0] || bmin[0] > smax[0] ||
+                         bmax[1] < smin[1] || bmin[1] > smax[1])
+            [fr] # fuera del segmento de solape: nada que cortar aquí
+          else
+            cut_part_by_line(fr[:poly], fr[:holes], p0, dir, tol)
+              .map { |poly, holes| { poly: poly, holes: holes } }
+          end
         end
       end
       frags.reject { |fr| area2d(fr[:poly]).abs < min_area }
+    end
+
+    # Caja 2D (con caché) de un fragmento {poly:, holes:}.
+    def frag_bbox2d(fr)
+      cached = fr[:bbox2d]
+      return cached if cached
+      minx = Float::INFINITY; miny = Float::INFINITY
+      maxx = -Float::INFINITY; maxy = -Float::INFINITY
+      ([fr[:poly]] + (fr[:holes] || [])).each do |pts|
+        pts.each do |q|
+          minx = q[0] if q[0] < minx
+          maxx = q[0] if q[0] > maxx
+          miny = q[1] if q[1] < miny
+          maxy = q[1] if q[1] > maxy
+        end
+      end
+      fr[:bbox2d] = [[minx, miny], [maxx, maxy]]
+      fr[:bbox2d]
     end
 
     # ==================================================================
@@ -364,13 +410,18 @@ module SketchupMCP
       vlen(vsub(bmax, bmin))
     end
 
-    # Volumen con signo (teorema de la divergencia; los agujeros restan).
-    # Requiere orientación consistente (normales hacia fuera).
+    # Volumen con signo (teorema de la divergencia). Convención del motor:
+    # los agujeros están orientados AL REVÉS que el contorno exterior (lo
+    # garantiza prepare_faces), de modo que el volumen de una cara es la
+    # SUMA algebraica de los abanicos: fan(outer) + Σ fan(hole) — el abanico
+    # de un agujero invertido ya resta. (v1.4: en v1.3.0 se restaba el
+    # fan del agujero, doble contable con esta convención; era latente
+    # porque ninguna herramienta generaba caras con agujero.)
     def shell_volume(faces)
       vol = 0.0
       faces.each do |f|
         vol += fan_volume(f[:outer])
-        (f[:holes] || []).each { |h| vol -= fan_volume(h) }
+        (f[:holes] || []).each { |h| vol += fan_volume(h) }
       end
       vol
     end
@@ -412,14 +463,66 @@ module SketchupMCP
       true
     end
 
-    # Normaliza la orientación de un shell (normales hacia fuera).
+    # Normaliza la orientación de un shell (normales hacia fuera). Debe
+    # llamarse DESPUÉS de prepare_faces (necesita la convención de agujeros
+    # ya aplicada); al voltear recalcular los datos derivados.
     def normalize_orientation!(faces)
       return faces if shell_volume(faces) >= 0.0
       faces.each do |f|
         f[:outer].reverse!
         f[:holes].each(&:reverse!)
       end
+      prepare_faces(faces)
       faces
+    end
+
+    # Caja envolvente [bmin, bmax] de los bucles 3D de una cara.
+    def face_bounds3d(outer, holes)
+      bmin = nil; bmax = nil
+      ([outer] + (holes || [])).each do |pts|
+        pts.each do |p|
+          if bmin.nil?
+            bmin = p.dup; bmax = p.dup
+            next
+          end
+          3.times do |i|
+            bmin[i] = p[i] if p[i] < bmin[i]
+            bmax[i] = p[i] if p[i] > bmax[i]
+          end
+        end
+      end
+      [bmin || [0.0, 0.0, 0.0], bmax || [0.0, 0.0, 0.0]]
+    end
+
+    # ¿Se cruza el semirrayo point + t·dir (t > 0) con la caja (con margen)?
+    # Test de los "slabs"; descarta rápido las caras que el rayo no toca
+    # (aceleración clave con caras curvas densas: cilindros de 48-96 lados).
+    def bbox_hit_ray?(bbox, point, dir, tol)
+      bmin, bmax = bbox
+      tmin = 1e-9
+      tmax = Float::INFINITY
+      3.times do |i|
+        d = dir[i]
+        if d.abs < 1e-12
+          return false if point[i] < bmin[i] - tol || point[i] > bmax[i] + tol
+        else
+          t1 = (bmin[i] - tol - point[i]) / d
+          t2 = (bmax[i] + tol - point[i]) / d
+          t1, t2 = t2, t1 if t1 > t2
+          tmin = t1 if t1 > tmin
+          tmax = t2 if t2 < tmax
+          return false if tmin > tmax
+        end
+      end
+      tmax > 1e-9
+    end
+
+    # ¿Se solapan dos cajas envolventes (con margen tol)?
+    def bboxes_overlap?(ba, bb, tol)
+      3.times do |i|
+        return false if ba[0][i] > bb[1][i] + tol || bb[0][i] > ba[1][i] + tol
+      end
+      true
     end
 
     def prepare_faces(faces)
@@ -431,6 +534,7 @@ module SketchupMCP
         f[:basis] = [origin, u, v]
         f[:outer2d] = to2d_loop(f[:outer], origin, u, v)
         f[:holes2d] = f[:holes].map { |h| to2d_loop(h, origin, u, v) }
+        f[:bbox] = face_bounds3d(f[:outer], f[:holes])
       end
       # agujeros con orientación OPUESTA al contorno exterior
       faces.each do |f|
@@ -456,13 +560,19 @@ module SketchupMCP
 
     # Líneas de corte (base 2D de cada cara) entre dos shells + parejas
     # coplanares. Solo si los intervalos de las dos caras se solapan a lo
-    # largo de la línea de intersección de sus planos.
+    # largo de la línea de intersección de sus planos. Cada línea lleva el
+    # CASCO del intervalo de solape [t_lo, t_hi] para acotar los cortes al
+    # área donde las dos caras realmente se cruzan.
     def compute_cut_lines(a_faces, b_faces, tol)
       lines_a = Array.new(a_faces.length) { [] }
       lines_b = Array.new(b_faces.length) { [] }
       coplanar = []
       a_faces.each_with_index do |fa, ia|
         b_faces.each_with_index do |fb, ib|
+          # Descarte rápido: caras con cajas envolventes disjuntas no pueden
+          # interactuar (sus intervalos sobre la línea de corte no se solapan
+          # si no comparten ningún punto). Clave con caras curvas densas.
+          next unless bboxes_overlap?(fa[:bbox], fb[:bbox], tol)
           na = fa[:normal]; nb = fb[:normal]
           if vlen(cross(na, nb)) < 1e-9
             same = dot(na, nb) > 0.0
@@ -484,18 +594,26 @@ module SketchupMCP
           db = [dot(u, ub), dot(u, vb)]
           segs_b = line_clip_poly2d(p0b, db, fb[:outer2d], tol)
           next if segs_b.empty?
-          overlap = segs_a.any? do |sa|
-            segs_b.any? { |sb| sa[0] < sb[1] - 1e-9 && sb[0] < sa[1] - 1e-9 }
+          t_lo = nil; t_hi = nil
+          segs_a.each do |sa|
+            segs_b.each do |sb|
+              next unless sa[0] < sb[1] - 1e-9 && sb[0] < sa[1] - 1e-9
+              lo = [sa[0], sb[0]].max
+              hi = [sa[1], sb[1]].min
+              t_lo = lo if t_lo.nil? || lo < t_lo
+              t_hi = hi if t_hi.nil? || hi > t_hi
+            end
           end
-          next unless overlap
-          lines_a[ia] << [p0a, da]
-          lines_b[ib] << [p0b, db]
+          next if t_lo.nil?
+          lines_a[ia] << [p0a, da, t_lo, t_hi]
+          lines_b[ib] << [p0b, db, t_lo, t_hi]
         end
       end
       [lines_a, lines_b, coplanar]
     end
 
     # Overlay 2D de caras coplanares: los bordes de cada cara cortan la otra.
+    # Cada línea queda acotada a la extensión de la arista que la aporta.
     def compute_coplanar_lines(a_faces, b_faces, coplanar)
       lines_a = Array.new(a_faces.length) { [] }
       lines_b = Array.new(b_faces.length) { [] }
@@ -508,7 +626,7 @@ module SketchupMCP
           d = [q2[0] - p2[0], q2[1] - p2[1]]
           l = Math.sqrt(d[0]**2 + d[1]**2)
           next if l < 1e-12
-          lines_a[ia] << [p2, [d[0] / l, d[1] / l]]
+          lines_a[ia] << [p2, [d[0] / l, d[1] / l], 0.0, l]
         end
         ob, ub, vb = fb[:basis]
         fa[:outer].each_index do |k|
@@ -517,7 +635,7 @@ module SketchupMCP
           d = [q2[0] - p2[0], q2[1] - p2[1]]
           l = Math.sqrt(d[0]**2 + d[1]**2)
           next if l < 1e-12
-          lines_b[ib] << [p2, [d[0] / l, d[1] / l]]
+          lines_b[ib] << [p2, [d[0] / l, d[1] / l], 0.0, l]
         end
       end
       [lines_a, lines_b]
@@ -549,15 +667,32 @@ module SketchupMCP
       end
       collect.call(frags_a, faces_a)
       collect.call(frags_b, faces_b)
-      # 2) insertar en cada arista los vértices globales interiores
-      insert_on_poly = lambda do |poly, v2d|
+      # 2) insertar en cada arista los vértices globales interiores.
+      #    Índice por X (búsqueda binaria): cada arista solo prueba los
+      #    vértices cuya X cae en su rango — crítico con caras curvas
+      #    densas, donde hay miles de vértices por plano.
+      bisect_left = lambda do |xs, x|
+        lo = 0; hi = xs.length
+        while lo < hi
+          mid = (lo + hi) / 2
+          if xs[mid] < x then lo = mid + 1 else hi = mid end
+        end
+        lo
+      end
+      insert_on_poly = lambda do |poly, sorted, xs|
         i = 0
         while i < poly.length
           a = poly[i]; b = poly[(i + 1) % poly.length]
           abx = b[0] - a[0]; aby = b[1] - a[1]
           len2 = abx * abx + aby * aby
           hits = []
-          v2d.each do |w|
+          x_lo = (a[0] < b[0] ? a[0] : b[0]) - tol
+          x_hi = (a[0] > b[0] ? a[0] : b[0]) + tol
+          from = bisect_left.call(xs, x_lo)
+          idx = bisect_left.call(xs, x_hi)
+          while from < idx
+            w = sorted[from]
+            from += 1
             next if dist2d(w, a) <= tol || dist2d(w, b) <= tol
             next unless point_on_seg2d(w, a, b, tol)
             t = len2 > 0 ? ((w[0] - a[0]) * abx + (w[1] - a[1]) * aby) / len2 : 0.0
@@ -586,14 +721,48 @@ module SketchupMCP
             (dot(p, [plane[0], plane[1], plane[2]]) + plane[3]).abs < tol
           end
           v2d = in_plane.map { |p| to2d(p, origin, u, v) }
+          sorted = v2d.sort_by { |w| w[0] }
+          xs = sorted.map { |w| w[0] }
           face_frags.each do |fr|
-            insert_on_poly.call(fr[:poly], v2d)
-            fr[:holes].each { |h| insert_on_poly.call(h, v2d) }
+            fr.delete(:bbox2d) # la caché queda obsoleta tras insertar
+            insert_on_poly.call(fr[:poly], sorted, xs)
+            fr[:holes].each { |h| insert_on_poly.call(h, sorted, xs) }
           end
         end
       end
       apply_uniform.call(frags_a, faces_a)
       apply_uniform.call(frags_b, faces_b)
+    end
+
+    # Caja envolvente global de un conjunto de caras.
+    def faces_global_bbox(faces)
+      bmin = nil; bmax = nil
+      faces.each do |f|
+        fbmin, fbmax = f[:bbox]
+        if bmin.nil?
+          bmin = fbmin.dup; bmax = fbmax.dup
+        else
+          3.times do |i|
+            bmin[i] = fbmin[i] if fbmin[i] < bmin[i]
+            bmax[i] = fbmax[i] if fbmax[i] > bmax[i]
+          end
+        end
+      end
+      [bmin || [0.0, 0.0, 0.0], bmax || [0.0, 0.0, 0.0]]
+    end
+
+    # Voto "dentro" con descarte previo por caja global: un punto fuera de
+    # la caja del sólido opuesto está fuera con total seguridad y no hace
+    # falta disparar los 9 rayos (clave cuando hay miles de fragmentos
+    # lejanos, p. ej. la tapa de una resta con cilindro denso).
+    def inside_vote_fast?(point, faces, global_bbox, tol, eps)
+      if global_bbox
+        bmin, bmax = global_bbox
+        return false if point[0] < bmin[0] - eps || point[0] > bmax[0] + eps ||
+                        point[1] < bmin[1] - eps || point[1] > bmax[1] + eps ||
+                        point[2] < bmin[2] - eps || point[2] > bmax[2] + eps
+      end
+      inside_vote(point, faces, tol)
     end
 
     # ==================================================================
@@ -603,6 +772,8 @@ module SketchupMCP
     def ray_parity(point, dir, faces, tol)
       crossings = 0
       faces.each do |f|
+        # Descarte rápido por caja envolvente (t > 0 y margen tol).
+        next unless bbox_hit_ray?(f[:bbox], point, dir, tol)
         n = f[:normal]
         denom = dot(n, dir)
         next if denom.abs < 1e-12
@@ -647,7 +818,10 @@ module SketchupMCP
 
     # faces_a / faces_b: caras en coords mundo ({outer:, holes:}).
     # op: :union, :subtract (A menos B), :intersect.
-    def boolean(faces_a, faces_b, op)
+    # merge (v1.4): fusionar tras la decisión las caras coplanarias que
+    # comparten aristas (menos caras en el resultado; p. ej. la tapa de una
+    # resta con herramienta circular queda en UNA cara con agujero).
+    def boolean(faces_a, faces_b, op, merge: true)
       unless %i[union subtract intersect].include?(op)
         raise ArgumentError, "Operación booleana inválida: #{op.inspect}"
       end
@@ -663,10 +837,10 @@ module SketchupMCP
       min_area = tol * tol
       eps = tol * 10.0
 
+      faces_a = prepare_faces(faces_a)
+      faces_b = prepare_faces(faces_b)
       faces_a = normalize_orientation!(faces_a)
       faces_b = normalize_orientation!(faces_b)
-      prepare_faces(faces_a)
-      prepare_faces(faces_b)
       validate_shell!(faces_a, 'el primer sólido', tol)
       validate_shell!(faces_b, 'el segundo sólido', tol)
 
@@ -693,6 +867,8 @@ module SketchupMCP
       # caras 3D completas de los fragmentos (para clasificar contra ellas)
       split_a = frags_to_cfaces(frags_a, faces_a)
       split_b = frags_to_cfaces(frags_b, faces_b)
+      bbox_a = faces_global_bbox(split_a)
+      bbox_b = faces_global_bbox(split_b)
 
       # cobertura coplanar de los fragmentos de B por caras de A
       attach_coverage!(frags_b, faces_b, frags_a, faces_a, coplanar, tol)
@@ -704,7 +880,7 @@ module SketchupMCP
         base = faces_a[fi]
         face_frags.each do |fr|
           cface = frag_to_cface(fr, base)
-          next unless keep_fragment?(cface, split_b, op, eps, tol, :a, nil)
+          next unless keep_fragment?(cface, split_b, op, eps, tol, :a, nil, bbox_b)
           kept << cface
           kept_a += 1
         end
@@ -713,7 +889,7 @@ module SketchupMCP
         base = faces_b[fi]
         face_frags.each do |fr|
           cface = frag_to_cface(fr, base)
-          next unless keep_fragment?(cface, split_a, op, eps, tol, :b, fr[:cover])
+          next unless keep_fragment?(cface, split_a, op, eps, tol, :b, fr[:cover], bbox_a)
           cface[:flip] = true if op == :subtract
           kept << cface
           kept_b += 1
@@ -733,9 +909,42 @@ module SketchupMCP
         f[:normal] = vneg(f[:normal])
       end
 
+      manifold_before = nil
       volume = shell_volume(kept)
+      merged_away = 0
+      merge_reverted = false
+      if merge && kept.length > 1
+        manifold_before = shell_closed?(kept, tol)
+        original = kept
+        begin
+          kept, merged_away = merge_coplanar_faces(kept, tol)
+          prepare_faces(kept)
+          volume_after = shell_volume(kept)
+          manifold_after = shell_closed?(kept, tol)
+          drift = (volume_after - volume).abs
+          # Red de seguridad: si la fusión cambia el volumen o rompe el
+          # cierre del sólido, se revierte a las caras sin fusionar.
+          if drift > [tol**3, volume.abs * 1e-4].max ||
+             (manifold_before && !manifold_after)
+            kept = original
+            merged_away = 0
+            merge_reverted = true
+            volume = shell_volume(kept)
+          else
+            volume = volume_after
+          end
+        rescue StandardError
+          kept = original
+          merged_away = 0
+          merge_reverted = true
+          volume = shell_volume(kept)
+        end
+      end
+
       manifold = shell_closed?(kept, tol)
       warnings = []
+      warnings << 'la fusión de caras coplanarias no produjo un resultado ' \
+                  'válido y se revirtió (el resultado queda con más caras)' if merge_reverted
       unless manifold
         warnings << 'el resultado no es un sólido cerrado (manifold): revisa ' \
                     'la geometría o deshaz (Ctrl+Z) y prueba con sólidos más simples'
@@ -745,7 +954,230 @@ module SketchupMCP
       end
 
       { faces: kept, manifold: manifold, volume: volume, warnings: warnings,
-        empty: false, kept_from_a: kept_a, kept_from_b: kept_b }
+        empty: false, kept_from_a: kept_a, kept_from_b: kept_b,
+        faces_merged: merged_away, merge_reverted: merge_reverted }
+    end
+
+    # ==================================================================
+    # 6b. Fusión de caras coplanarias (v1.4)
+    # ==================================================================
+
+    # Fusiona, entre las caras del resultado, las que están en un mismo
+    # plano y comparten aristas: las líneas de corte de la fase 2 trocean
+    # las caras aunque luego sobrevivan completas (típico tras restas con
+    # herramientas curvas). Devuelve [caras, fusionadas] — las caras sin
+    # cambios posibles se devuelven tal cual; nunca rompe la geometría:
+    # quien llama (boolean) valida volumen/manifold y revierte si hace
+    # falta.
+    def merge_coplanar_faces(faces, tol)
+      return [faces, 0] if faces.length < 2
+      groups = {}
+      faces.each do |f|
+        key = canonical_plane_key(f, tol)
+        (groups[key] ||= []) << f
+      end
+      merged = []
+      eliminated = 0
+      groups.each_value do |group|
+        out, removed = merge_coplanar_group(group, tol)
+        merged.concat(out)
+        eliminated += removed
+      end
+      [merged, eliminated]
+    end
+
+    # Clave de plano independiente de la orientación: dos caras del mismo
+    # plano geométrico (aunque una esté volteada) comparten clave.
+    def canonical_plane_key(f, tol)
+      n = f[:plane][0, 3]
+      d = f[:plane][3]
+      if n[0] < 0.0 || (n[0] == 0.0 && (n[1] < 0.0 || (n[1] == 0.0 && n[2] < 0.0)))
+        n = [-n[0], -n[1], -n[2]]
+        d = -d
+      end
+      (n.map { |c| (c * 1e6).round } + [(d / tol).round]).join('|')
+    end
+
+    def merge_coplanar_group(group, tol)
+      return [group, 0] if group.length < 2
+
+      # Aristas dirigidas por cara (claves de vértice por snap, igual que
+      # shell_closed?, para que los emparejamientos sean consistentes).
+      face_edges = group.map do |f|
+        edges = []
+        ([f[:outer]] + (f[:holes] || [])).each do |pts|
+          pts.each_index do |i|
+            p1 = pts[i]
+            p2 = pts[(i + 1) % pts.length]
+            k1 = snap_key(p1, tol)
+            k2 = snap_key(p2, tol)
+            edges << [k1, k2] if k1 != k2
+          end
+        end
+        edges
+      end
+
+      counts = Hash.new(0)
+      face_edges.each { |edges| edges.each { |k1, k2| counts[[k1, k2]] += 1 } }
+
+      # Union-find de caras conectadas por aristas CANCELADAS: una arista
+      # compartida por dos caras con direcciones opuestas (interior de la
+      # unión) desaparece al fusionar. Las compartidas con la MISMA
+      # dirección (pliegue entre caras de orientación opuesta) no unen.
+      parent = (0...group.length).to_a
+      find = lambda do |i|
+        while parent[i] != i
+          parent[i] = parent[parent[i]]
+          i = parent[i]
+        end
+        i
+      end
+      undirected = Hash.new { |h, k| h[k] = [] }
+      face_edges.each_with_index do |edges, fi|
+        edges.each do |k1, k2|
+          undirected[[k1, k2].sort] << [fi, k1, k2]
+        end
+      end
+      undirected.each_value do |uses|
+        next unless uses.length == 2
+        (fi1, a1, b1), (fi2, a2, b2) = uses
+        next unless a1 == b2 && b1 == a2 # direcciones opuestas: cancelable
+        n1 = group[fi1][:normal]
+        n2 = group[fi2][:normal]
+        next if dot(n1, n2) < 0.999_999 # pliegue: no se fusiona
+        r1 = find.call(fi1)
+        r2 = find.call(fi2)
+        parent[r1] = r2 if r1 != r2
+      end
+
+      clusters = Hash.new { |h, k| h[k] = [] }
+      group.each_with_index { |_f, fi| clusters[find.call(fi)] << fi }
+
+      out = []
+      removed = 0
+      clusters.each_value do |fis|
+        if fis.length == 1
+          out << group[fis.first]
+          next
+        end
+        merged_faces = merge_cluster(fis.map { |i| group[i] }, counts, tol)
+        if merged_faces.nil?
+          out.concat(fis.map { |i| group[i] }) # no se pudo: sin cambios
+        else
+          out.concat(merged_faces)
+          removed += fis.length - merged_faces.length
+        end
+      end
+      [out, removed]
+    end
+
+    # Fusiona un clúster de caras coplanarias conectadas. Devuelve el array
+    # de caras fusionadas ({outer:, holes:}) o nil si la geometría no cierra
+    # (en ese caso el llamador conserva las originales).
+    def merge_cluster(cluster, counts, tol)
+      # 1) Aristas de frontera: todas menos las canceladas (1 ida + 1 vuelta).
+      boundary = []
+      points = {}
+      cluster.each do |f|
+        ([f[:outer]] + (f[:holes] || [])).each do |pts|
+          pts.each_index do |i|
+            p1 = pts[i]
+            p2 = pts[(i + 1) % pts.length]
+            k1 = snap_key(p1, tol)
+            k2 = snap_key(p2, tol)
+            next if k1 == k2
+            points[k1] ||= p1
+            boundary << [k1, k2] unless counts[[k1, k2]] == 1 && counts[[k2, k1]] == 1
+          end
+        end
+      end
+
+      # 2) Encadenar las aristas de frontera en bucles cerrados.
+      list = boundary
+      key_loops = []
+      until list.empty?
+        a0, b0 = list.shift
+        loop_keys = [a0, b0]
+        closed = false
+        guard = 0
+        until closed
+          guard += 1
+          return nil if guard > 200_000
+          cur = loop_keys.last
+          idx = list.index { |x, _y| x == cur }
+          return nil if idx.nil?
+          _a, b = list.delete_at(idx)
+          if b == loop_keys.first
+            closed = true
+          else
+            loop_keys << b
+          end
+        end
+        key_loops << loop_keys
+      end
+      return nil if key_loops.empty?
+
+      # 3) Clasificar bucles por área con signo en la base 2D del clúster
+      #    (positiva = contorno exterior; negativa = agujero).
+      normal = cluster.first[:normal]
+      origin = points[key_loops.first.first]
+      u, v = plane_basis(normal)
+      loops2d = key_loops.map do |keys|
+        keys.map { |k| to2d(points[k], origin, u, v) }
+      end
+      min_area = tol * tol
+      outers = []
+      holes = []
+      loops2d.each_with_index do |l2, i|
+        a = area2d(l2)
+        next if a.abs < min_area # bucle degenerado: se descarta
+        if a > 0.0
+          outers << [i, l2]
+        else
+          holes << [i, l2]
+        end
+      end
+      return nil if outers.empty?
+
+      # 4) Repartir agujeros entre contenedores (el más pequeño que lo
+      #    contenga) y emitir una cara por contorno exterior.
+      merged = []
+      outers.each do |oi, outer2d|
+        my_holes = []
+        holes.each do |hi, hole2d|
+          rep = representative_point(hole2d, [], tol)
+          inside = pip2d(rep, outer2d, tol) == :in
+          # Un agujero pertenece al contenedor más pequeño; si un contorno
+          # mayor también lo contiene, gana el menor (se comprueba abajo).
+          my_holes << [hi, hole2d] if inside
+        end
+        # Descartar agujeros contenidos dentro de OTRO agujero propio
+        # (anidamiento imposible aquí: se conservan por simplicidad, la
+        # validación de volumen/manifold de boolean() actúa de red).
+        keys_o = key_loops[oi]
+        face = {
+          outer: keys_o.map { |k| points[k].dup },
+          holes: my_holes.map { |hi, _h| key_loops[hi].map { |k| points[k].dup } }
+        }
+        merged << face
+      end
+
+      # 5) Todo agujero debe quedar asignado a exactamente un contenedor.
+      assigned = merged.sum { |f| f[:holes].length }
+      return nil if assigned != holes.length
+
+      # 6) Conservar el volumen del abanico: la suma algebraica (los
+      #    agujeros están invertidos: su abanico ya resta) de las caras
+      #    fusionadas debe igualar la de las originales.
+      vol_before = cluster.inject(0.0) do |s, f|
+        s + fan_volume(f[:outer]) + f[:holes].inject(0.0) { |acc, h| acc + fan_volume(h) }
+      end
+      vol_after = merged.inject(0.0) do |s, f|
+        s + fan_volume(f[:outer]) + f[:holes].inject(0.0) { |acc, h| acc + fan_volume(h) }
+      end
+      return nil if (vol_after - vol_before).abs > [tol**3, vol_before.abs * 1e-6].max
+
+      merged
     end
 
     def validate_shell!(faces, label, tol)
@@ -775,13 +1207,15 @@ module SketchupMCP
     # Fragmento 2D -> cara completa (3D + 2D + base de su cara madre).
     def frag_to_cface(fr, base)
       origin, u, v = base[:basis]
-      {
+      cface = {
         outer: fr[:poly].map { |q| to3d(q, origin, u, v) },
         holes: fr[:holes].map { |h| h.map { |q| to3d(q, origin, u, v) } },
         outer2d: fr[:poly], holes2d: fr[:holes],
         basis: base[:basis], normal: base[:normal], plane: base[:plane],
         rep2d: representative_point(fr[:poly], fr[:holes], 1e-9)
       }
+      cface[:bbox] = face_bounds3d(cface[:outer], cface[:holes])
+      cface
     end
 
     # Tabla de decisión CSG. p± = rep ± eps·normal (lado exterior/interior
@@ -792,7 +1226,7 @@ module SketchupMCP
     # Desduplicación de caras coincidentes (solo fragmentos de B):
     #   unión/intersección: coplanar MISMA normal y cubierto por A -> fuera
     #   resta:              coplanar NORMAL OPUESTA y cubierto por A -> fuera
-    def keep_fragment?(cface, other_split, op, eps, tol, side, cover)
+    def keep_fragment?(cface, other_split, op, eps, tol, side, cover, other_bbox = nil)
       origin, u, v = cface[:basis]
       rep3 = to3d(cface[:rep2d], origin, u, v)
       n = cface[:normal]
@@ -801,14 +1235,14 @@ module SketchupMCP
 
       keep = case op
              when :union
-               !inside_vote(p_plus, other_split, tol)
+               !inside_vote_fast?(p_plus, other_split, other_bbox, tol, eps)
              when :intersect
-               inside_vote(p_minus, other_split, tol)
+               inside_vote_fast?(p_minus, other_split, other_bbox, tol, eps)
              when :subtract
                if side == :a
-                 !inside_vote(p_minus, other_split, tol)
+                 !inside_vote_fast?(p_minus, other_split, other_bbox, tol, eps)
                else
-                 inside_vote(p_plus, other_split, tol)
+                 inside_vote_fast?(p_plus, other_split, other_bbox, tol, eps)
                end
              end
       return false unless keep

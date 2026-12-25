@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from . import __version__
-from .bridge import DEFAULT_PORT, bridge
+from .bridge import DEFAULT_HOST, DEFAULT_PORT, bridge
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -27,8 +28,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Puerto HTTP/SSE del servidor MCP (por defecto 8000).",
     )
     parser.add_argument(
+        "--sketchup-host", default=DEFAULT_HOST,
+        help=(f"Host del plugin de SketchUp (por defecto {DEFAULT_HOST}; "
+              "usa la IP del equipo con SketchUp para LAN)."),
+    )
+    parser.add_argument(
         "--sketchup-port", type=int, default=DEFAULT_PORT,
-        help=f"Puerto TCP del plugin de SketchUp (por defecto {DEFAULT_PORT}).",
+        help=f"Puerto del plugin de SketchUp (por defecto {DEFAULT_PORT}).",
+    )
+    parser.add_argument(
+        "--sketchup-transport", choices=["tcp", "http"], default="tcp",
+        help="Transporte hacia el plugin: tcp local (por defecto) o http "
+        "(LAN con token; requiere el servidor HTTP activo en el plugin).",
+    )
+    parser.add_argument(
+        "--sketchup-token", default=None,
+        help="Token del servidor HTTP del plugin (o variable "
+        "SKETCHUP_MCP_TOKEN).",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -39,22 +55,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
 
-    # Apuntar el bridge al puerto del plugin indicado (argumento o variable
-    # de entorno SKETCHUP_MCP_PORT, usada por los configs de los clientes).
-    import os
+    # Configuración del bridge hacia el plugin de SketchUp. Prioridad:
+    # argumentos de línea de comandos > variables de entorno
+    # (SKETCHUP_MCP_HOST/PORT/TRANSPORT/TOKEN/HEARTBEAT) > valores por
+    # defecto (TCP en 127.0.0.1:9871).
+    bridge.apply_env()
 
-    env_port = os.environ.get("SKETCHUP_MCP_PORT")
-    port = args.sketchup_port
-    if env_port and args.sketchup_port == DEFAULT_PORT:
-        try:
-            port = int(env_port)
-        except ValueError:
-            print(
-                f"SKETCHUP_MCP_PORT inválida: {env_port!r}; se usa {DEFAULT_PORT}.",
-                file=sys.stderr,
-            )
-    if port != DEFAULT_PORT:
-        bridge.port = port
+    if args.sketchup_host != DEFAULT_HOST:
+        bridge.host = args.sketchup_host
+    if args.sketchup_port != DEFAULT_PORT:
+        bridge.port = args.sketchup_port
+    if args.sketchup_transport != "tcp":
+        bridge.transport = args.sketchup_transport
+    if args.sketchup_token:
+        bridge.token = args.sketchup_token
 
     # Importar los módulos de herramientas registra las herramientas en mcp.
     from . import tools_geometry  # noqa: F401
@@ -63,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import tools_v12  # noqa: F401
     from . import tools_booleans  # noqa: F401
     from . import tools_templates  # noqa: F401
+    from . import tools_models  # noqa: F401
     from .core import mcp
 
     if args.transport == "stdio":

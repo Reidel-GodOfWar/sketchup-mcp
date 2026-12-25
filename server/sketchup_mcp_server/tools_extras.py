@@ -1,13 +1,18 @@
 """tools_extras.py — Herramientas añadidas en v1.1.0.
 
 follow_me (barridos), visibilidad y nombre de entidades, versiones y
-run_batch (varios comandos en una sola operación deshacible), además de
-recursos MCP de solo lectura y prompts de flujo de trabajo.
+run_batch (varios comandos en una sola operación deshacible, con
+notificaciones de progreso MCP desde v1.4), además de recursos MCP de solo
+lectura y prompts de flujo de trabajo.
 """
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from typing import Any
+
+from fastmcp import Context
 
 from .bridge import bridge
 from .core import mcp
@@ -65,7 +70,7 @@ def get_versions() -> dict[str, Any]:
 
 
 @mcp.tool
-def run_batch(commands: list[dict[str, Any]]) -> dict[str, Any]:
+async def run_batch(commands: list[dict[str, Any]], ctx: Context) -> dict[str, Any]:
     """Ejecuta VARIOS comandos en una sola llamada, de forma atómica.
 
     Si un comando falla se revierten todos (un solo paso de deshacer).
@@ -78,6 +83,9 @@ def run_batch(commands: list[dict[str, Any]]) -> dict[str, Any]:
     que se sustituye por la entidad devuelta por ese paso. Así se pueden
     encadenar creaciones y modificaciones sin conocer los entityID de
     antemano.
+
+    Desde v1.4 se envían NOTIFICACIONES DE PROGRESO MCP (si el cliente
+    las soporta) a medida que se ejecuta cada paso.
 
     Args:
         commands: Lista [{"command": "...", "args": {...}}, ...].
@@ -92,7 +100,51 @@ def run_batch(commands: list[dict[str, Any]]) -> dict[str, Any]:
            "args": {"entity_a": {"$ref": 0}, "entity_b": {"$ref": 2}}},
         ])
     """
-    return bridge.call("batch", {"commands": commands})
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue = asyncio.Queue()
+    done = object()
+
+    def on_progress(info: dict[str, Any]) -> None:
+        loop.call_soon_threadsafe(events.put_nowait, info)
+
+    holder: dict[str, Any] = {}
+
+    def worker() -> None:
+        try:
+            holder["result"] = bridge.call(
+                "batch", {"commands": commands}, on_progress=on_progress
+            )
+        except Exception as exc:  # noqa: BLE001 — se re-lanza en el coroutine
+            holder["error"] = exc
+        finally:
+            loop.call_soon_threadsafe(events.put_nowait, done)
+
+    threading.Thread(target=worker, daemon=True, name="sketchup-batch").start()
+
+    while True:
+        item = await events.get()
+        if item is done:
+            break
+        info = item
+        step = info.get("step")
+        total = info.get("total")
+        message = f"{info.get('command', '')} ({step}/{total})"
+        try:
+            await ctx.report_progress(
+                progress=float(step or 0),
+                total=float(total) if total else None,
+                message=message,
+            )
+        except Exception:  # noqa: BLE001 — cliente sin progressToken
+            pass
+        try:
+            await ctx.info(f"batch {step}/{total}: {info.get('command', '')}")
+        except Exception:  # noqa: BLE001 — logging opcional
+            pass
+
+    if "error" in holder:
+        raise holder["error"]
+    return holder["result"]
 
 
 # ----------------------------------------------------------------------

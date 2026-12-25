@@ -7,7 +7,35 @@ clientes ligeros (opencode + DeepSeek flash). Criterio rector: **mejorar sin
 romper lo que ya funciona** — solo cambios aditivos, cubiertos por tests
 antes de publicarse.
 
-Leyenda: ✅ hecho · 🧭 mediano plazo (v1.4) · 💡 abierto.
+Leyenda: ✅ hecho · 💡 abierto.
+
+## ✅ v1.4.0 (hecho — 2026-12-25)
+
+El resto del mediano plazo, con 28 tests Python nuevos (166 → 194) y 10
+más del motor en Ruby puro (25 → 35):
+
+1. **Notificaciones de progreso MCP**: `run_batch` emite
+   `notifications/progress` por paso (con `progressToken` cuando el
+   cliente lo envía) sobre el protocolo del plugin ampliado con líneas
+   `{"progress": ...}` sin id — idéntico comportamiento por TCP y HTTP.
+2. **Heartbeat del bridge**: ping automático cada 15 s (configurable,
+   `SKETCHUP_MCP_HEARTBEAT=0` lo desactiva) con detección de caídas,
+   cierre del socket muerto, reconexión en la siguiente llamada y
+   contadores expuestos por `get_bridge_status`.
+3. **Transporte HTTP con token**: servidor HTTP en el plugin (chunked
+   ndjson, SHA-256, sin token no arranca) + selección de transporte en el
+   bridge (`--sketchup-transport http --sketchup-host --sketchup-token` o
+   `SKETCHUP_MCP_TRANSPORT/HOST/TOKEN`). TCP local intacto por defecto.
+4. **Multi-modelo**: `list_models` / `activate_model` (best-effort con
+   guía accionable cuando la API no permite el cambio) / `close_model`
+   (protección de cambios sin guardar, sin diálogos bloqueantes) y
+   `get_server_status` + `get_bridge_status` para diagnóstico.
+5. **Mejoras del motor booleano**: fusión coplanaria del resultado (una
+   resta con herramienta circular deja la tapa en UNA cara con agujero;
+   red de seguridad que revierte si cambia volumen/manifold), soporte
+   eficiente de caras curvas densas (bounding boxes en cortes, rays y
+   uniformización; 96 segmentos: 21× más rápido) y recetas `execute_ruby`
+   documentadas en `docs/RECETAS_RUBY.md`.
 
 ## ✅ v1.3.0 (hecho — 2026-12-25)
 
@@ -82,30 +110,19 @@ Calidad de interacción para modelos ligeros:
 - CI en GitHub Actions (61 tests: bridge, E2E, ciclo MCP, carga del plugin).
 
 
-## 🧭 Mediano plazo (v1.4)
-
-1. **Notificaciones de progreso MCP** (logging/progress) para operaciones
-   largas + heartbeat automático del bridge (ping cada N s).
-2. **Multi-modelo**: gestionar varios documentos abiertos (hoy
-   `Sketchup.active_model` apunta al activo; `new_model`/`open_model` ya
-   cambian de contexto).
-3. **Transporte HTTP con token** para usar el servidor desde otra máquina
-   de la LAN de forma segura (hoy: solo 127.0.0.1, a propósito; ver
-   README §Seguridad).
-4. **Mejoras del motor booleano**: fusión de caras coplanarias del
-   resultado (menos caras tras restas), soporte de sólidos con caras
-   curvas de altas densidades y recetas documentadas de `execute_ruby`
-   para casos degenerados.
-
 ## 💡 Abierto / ecosistema
 
-5. Publicar en PyPI (`pip install sketchup-mcp-server`) y el `.rbz` firmado
+1. Publicar en PyPI (`pip install sketchup-mcp-server`) y el `.rbz` firmado
     en Extension Warehouse (ver README §Firma digital).
-6. Panel de estado (HtmlDialog) con log en vivo y botones — mejor
+2. Panel de estado (HtmlDialog) con log en vivo y botones — mejor
     onboarding para quien no use clientes IA.
-7. Configs listos para más clientes (Zed, Cursor, Continue) en `clients/`.
-8. Benchmark de latencia del protocolo (JSON-lines vs binario) si el
+3. Configs listos para más clientes (Zed, Cursor, Continue) en `clients/`.
+4. Benchmark de latencia del protocolo (JSON-lines vs binario) si el
     modelado masivo lo exige.
+5. HTTPS/TLS real para el transporte LAN (hoy: token sobre HTTP plano en
+   redes de confianza).
+6. Cancelación de operaciones largas (cancellation MCP) sobre el canal de
+   progreso.
 
 ## Cómo aportar una mejora
 

@@ -7,7 +7,14 @@
 #   [Hilo main]    UI.start_timer (poller) -> desencola -> ejecuta comando
 #                  -> escribe respuesta JSON en el socket
 #
-# El servidor escucha SOLO en 127.0.0.1 (localhost) por seguridad.
+# El servidor escucha SOLO en 127.0.0.1 (localhost) por seguridad. Para
+# acceso remoto (LAN) existe desde v1.4 el servidor HTTP con token
+# (http_server.rb), que comparte esta misma cola de comandos.
+#
+# v1.4: los Request llevan un "sink" (destino de respuestas). El sink TCP es
+# el propio socket (líneas JSON); el HTTP es un adaptador que encola chunks.
+# Durante un comando, el handler puede emitir NOTIFICACIONES DE PROGRESO
+# (líneas {"progress": {...}} sin id) a través de Server.emit_progress.
 #
 # This software is released under the MIT License.
 
@@ -16,18 +23,44 @@ require 'thread'
 
 module SketchupMCP
   class Request
-    attr_reader :socket, :id, :command, :args
+    attr_reader :socket, :sink, :id, :command, :args, :wants_progress
 
-    def initialize(socket, id, command, args)
+    def initialize(socket, id, command, args, sink: nil, wants_progress: false)
       @socket = socket
+      @sink = sink || socket # cualquier objeto que responda a puts(línea)
       @id = id
       @command = command
       @args = args || {}
+      @wants_progress = wants_progress
     end
   end
 
   class Server
     attr_reader :port, :running
+
+    # Cola compartida de peticiones: la llenan los hilos lectores (TCP y
+    # HTTP) y la vacía el poller del hilo principal.
+    @queue = Queue.new
+    @current_request = nil
+
+    class << self
+      attr_reader :queue
+
+      # Request en ejecución (solo el hilo principal lo toca). Lo usa el
+      # comando batch para emitir progreso hacia el sink del cliente.
+      attr_accessor :current_request
+
+      # Emite una notificación de progreso al cliente del comando en curso.
+      # Devuelve true si se envió; nil si el comando no pidió progreso.
+      def emit_progress(info)
+        req = @current_request
+        return nil unless req && req.wants_progress && req.sink
+        req.sink.puts(JsonMin.generate({ progress: info }))
+        true
+      rescue StandardError
+        nil
+      end
+    end
 
     def initialize(port = DEFAULT_PORT)
       @port = port
@@ -135,21 +168,18 @@ module SketchupMCP
         write_response(sock, { id: data['id'], ok: false, error: "Falta 'command'" })
         return
       end
-      req = Request.new(sock, data['id'], data['command'], data['args'])
-      @@queue << req
+      req = Request.new(sock, data['id'], data['command'], data['args'],
+                        wants_progress: data['progress'] == true)
+      Server.queue << req
     end
-
-    # Cola global de peticiones (llenada por hilos lectores,
-    # vaciada por el poller del hilo principal).
-    @@queue = Queue.new
 
     # ------------------------------------------------------------------
     # Hilo principal: ejecución de comandos
     # ------------------------------------------------------------------
 
     def process_queue
-      until @@queue.empty?
-        req = @@queue.pop(true)
+      until Server.queue.empty?
+        req = Server.queue.pop(true)
         dispatch(req)
       end
     rescue StandardError
@@ -159,29 +189,41 @@ module SketchupMCP
     def dispatch(req)
       handler = Commands.handler(req.command)
       if handler.nil?
-        write_response(req.socket, {
+        write_response(req.sink, {
           id: req.id, ok: false,
           error: "Comando desconocido: #{req.command}"
         })
+        close_sink(req)
         return
       end
       model = Sketchup.active_model
       model.start_operation("MCP: #{req.command}", true)
+      Server.current_request = req
       result = handler.call(req.args)
+      Server.current_request = nil
       model.commit_operation
-      write_response(req.socket, { id: req.id, ok: true, result: result })
+      write_response(req.sink, { id: req.id, ok: true, result: result })
+      close_sink(req)
     rescue StandardError => e
+      Server.current_request = nil
       begin
         Sketchup.active_model.abort_operation
       rescue StandardError
         nil
       end
       backtrace = (e.backtrace || []).first(6)
-      write_response(req.socket, {
+      write_response(req.sink, {
         id: req.id, ok: false,
         error: "#{e.class}: #{e.message}",
         backtrace: backtrace
       })
+      close_sink(req)
+    end
+
+    # Cierra el sink si es de un solo uso (HTTP). El socket TCP persistente
+    # nunca se cierra aquí (sink == socket).
+    def close_sink(req)
+      req.sink.close if req.sink.respond_to?(:close) && !req.sink.equal?(req.socket)
     end
 
     def write_response(sock, payload)

@@ -87,15 +87,49 @@ python -m sketchup_mcp_server --transport sse  --host 127.0.0.1 --port 8000
 
 Y conecta el cliente a `http://127.0.0.1:8000/mcp` (o `/sse` según el cliente).
 
+## Control remoto desde otra máquina (LAN, v1.4)
+
+Si el cliente IA corre en **otro equipo** de tu red, usa el transporte HTTP
+con token ([`remote_http_config.json`](remote_http_config.json)):
+
+1. En el equipo con SketchUp: *Extensiones → SketchUp MCP → Servidor HTTP
+   (LAN) → Activar servidor HTTP* (la primera vez se genera un token;
+   consúltalo en *Ver dirección y token...*).
+2. En el equipo del cliente: configura `--sketchup-transport http`,
+   `--sketchup-host <IP-de-SketchUp>` y `--sketchup-token <token>`
+   (puerto HTTP por defecto: 9872).
+
+```json
+{
+  "mcpServers": {
+    "sketchup": {
+      "command": "python",
+      "args": ["-m", "sketchup_mcp_server",
+               "--sketchup-transport", "http",
+               "--sketchup-host", "192.168.1.50",
+               "--sketchup-token", "TU-TOKEN"]
+    }
+  }
+}
+```
+
+> Seguridad: el token viaja sin cifrar por la LAN — úsalo solo en redes de
+> confianza. El modo local TCP (por defecto) no está afectado.
+
 ## Variables de entorno
 
 | Variable | Por defecto | Descripción |
 | --- | --- | --- |
-| `SKETCHUP_MCP_PORT` | `9871` | Puerto TCP del plugin dentro de SketchUp. Debe coincidir con el configurado en *Extensiones → SketchUp MCP → Cambiar puerto*. |
+| `SKETCHUP_MCP_PORT` | `9871` | Puerto del plugin dentro de SketchUp (TCP local o HTTP remoto). Debe coincidir con el configurado en el menú del plugin. |
+| `SKETCHUP_MCP_TRANSPORT` | `tcp` | Transporte hacia el plugin: `tcp` (local) o `http` (LAN con token). |
+| `SKETCHUP_MCP_HOST` | `127.0.0.1` | Host del plugin (IP del equipo con SketchUp en modo remoto). |
+| `SKETCHUP_MCP_TOKEN` | — | Token del servidor HTTP del plugin (modo remoto). |
+| `SKETCHUP_MCP_HEARTBEAT` | `15` | Segundos entre pings del heartbeat (`0` lo desactiva). |
 
 ## Verificación rápida
 
 1. Abre SketchUp Pro y activa el servidor: *Extensiones → SketchUp MCP → Iniciar servidor MCP*.
 2. En tu cliente IA pregunta: *"Haz ping a SketchUp"* — debe responder `connected: true`.
 3. Prueba: *"Crea una caja de 5×5×3 metros en SketchUp"* (la IA usará `add_box` con `unit="m"`).
-4. Verifica la versión instalada: *"¿Qué versiones hay?"* — `get_versions` debe responder plugin `1.1.0`.
+4. Verifica la versión instalada: *"¿Qué versiones hay?"* — `get_versions` debe responder plugin `1.4.0`.
+5. Diagnóstico de conexión: *"¿Cómo va la conexión con SketchUp?"* — `get_bridge_status` muestra transporte, último latido y caídas.

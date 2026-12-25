@@ -27,7 +27,8 @@ def _with_volume_units(result: Any) -> Any:
 
 @mcp.tool
 def boolean_union(entity_a: Any, entity_b: Any, keep_originals: bool = False,
-                  result_name: str | None = None) -> dict[str, Any]:
+                  result_name: str | None = None,
+                  merge_faces: bool = True) -> dict[str, Any]:
     """Une dos sólidos en uno solo (como los Solid Tools de SketchUp).
 
     Fusiona grupo/componente A y B en un nuevo grupo; las partes
@@ -40,6 +41,8 @@ def boolean_union(entity_a: Any, entity_b: Any, keep_originals: bool = False,
         entity_b: Segundo sólido.
         keep_originals: True para conservar los sólidos originales.
         result_name: Nombre opcional del grupo resultante.
+        merge_faces: Fusionar las caras coplanarias del resultado (v1.4,
+            por defecto sí: menos caras, modelo más limpio).
 
     Ejemplo: unir la tapa y el cuerpo de una caja, o dos edificios
     adosados en un único volumen.
@@ -47,12 +50,14 @@ def boolean_union(entity_a: Any, entity_b: Any, keep_originals: bool = False,
     return _with_volume_units(bridge.call("boolean_union", {
         "entity_a": entity_a, "entity_b": entity_b,
         "keep_originals": keep_originals, "result_name": result_name,
+        "merge_faces": merge_faces,
     }))
 
 
 @mcp.tool
 def boolean_subtract(target: Any, tool: Any, keep_originals: bool = False,
-                      result_name: str | None = None) -> dict[str, Any]:
+                      result_name: str | None = None,
+                      merge_faces: bool = True) -> dict[str, Any]:
     """Resta un sólido de otro: target menos tool (huecos y cavidades).
 
     Ideal para abrir huecos de puertas/ventanas en muros, vaciar
@@ -64,6 +69,9 @@ def boolean_subtract(target: Any, tool: Any, keep_originals: bool = False,
         tool: Sólido que se resta (la "herramienta de corte").
         keep_originals: True para conservar los sólidos originales.
         result_name: Nombre opcional del grupo resultante.
+        merge_faces: Fusionar las caras coplanarias del resultado (v1.4,
+            por defecto sí: p. ej. la tapa de un hueco circular queda en
+            UNA cara con agujero, no en decenas de gajos).
 
     Ejemplo: muro (add_box en un grupo) menos caja de ventana cruzando el
     muro -> hueco pasante con jambas.
@@ -71,12 +79,14 @@ def boolean_subtract(target: Any, tool: Any, keep_originals: bool = False,
     return _with_volume_units(bridge.call("boolean_subtract", {
         "entity_a": target, "entity_b": tool,
         "keep_originals": keep_originals, "result_name": result_name,
+        "merge_faces": merge_faces,
     }))
 
 
 @mcp.tool
 def boolean_intersect(entity_a: Any, entity_b: Any, keep_originals: bool = False,
-                      result_name: str | None = None) -> dict[str, Any]:
+                      result_name: str | None = None,
+                      merge_faces: bool = True) -> dict[str, Any]:
     """Intersección de dos sólidos: solo la parte común a ambos.
 
     Útil para recortar un volumen contra otro (p. ej. dejar solo la parte
@@ -87,8 +97,10 @@ def boolean_intersect(entity_a: Any, entity_b: Any, keep_originals: bool = False
         entity_b: Segundo sólido.
         keep_originals: True para conservar los sólidos originales.
         result_name: Nombre opcional del grupo resultante.
+        merge_faces: Fusionar las caras coplanarias del resultado (v1.4).
     """
     return _with_volume_units(bridge.call("boolean_intersect", {
         "entity_a": entity_a, "entity_b": entity_b,
         "keep_originals": keep_originals, "result_name": result_name,
+        "merge_faces": merge_faces,
     }))
