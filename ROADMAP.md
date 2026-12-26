@@ -207,7 +207,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 | 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | **Hecho** (2026-12-26) |
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | **Hecho** (2026-12-26) |
 | 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | **Hecho** (2026-12-26) |
-| 1.10.0 | Professional Workflow | Revisión, comparación, reportes e interoperabilidad ampliada | Planificada |
+| 1.10.0 | Professional Workflow | Revisiones comparables, sistemas constructivos, documentación e interop honesta | **Hecho** (2026-12-26) |
 
 La secuencia es una propuesta. Una versión no se publica por haber llegado a una fecha, sino al superar sus criterios de aceptación.
 
@@ -678,6 +678,23 @@ incluida la severidad `info` para datum/marcadores `include=false`.
 - Datos del modelo y de medición conservan referencias y procedencia.
 - Las funciones nuevas no requieren un servicio externo obligatorio.
 - La operación habitual sigue siendo posible en instalaciones locales.
+
+**Verificación (2026-12-26, v1.10.0 publicada):** todos los criterios
+superados con pruebas. Revisiones comparables y reproducibles: el
+almacén persiste en disco local con escritura atómica y hash de
+CONTENIDO verificado en cada lectura (corruptas → rechazadas y
+marcadas); `compare_revisions` exige la misma base de unidades,
+distingue cambios de reglas de cambios geométricos (§8.7) y produce el
+informe por partida/planta/zona determinista (mismo contenido →
+mismo hash; test_e2e_v110: 2,43 m³ de muro con puerta y dos ventanas
+certificados al 1e-3). Referencias y procedencia: cada revisión
+incrusta snapshot completo + informe con hashes de snapshot/perfil/
+parámetros, la documentación cita sus fuentes por sección y el
+diccionario de clasificación viaja con la candidatura IFC etiquetada
+`unvalidated`. Sin servicios externos: SKETCHUP_MCP_REVISIONS_DIR +
+directorio local del perfil; test interop dedicado (sin http/https en
+lo probado). Operación local intacta: la suite completa (493 Python +
+todas las Ruby) pasa en local con mock, sin red.
 
 ---
 

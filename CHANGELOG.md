@@ -4,6 +4,162 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.10.0] — 2026-12-26
+
+Professional Workflow (ROADMAP Fase 5): continuidad del trabajo
+profesional, revisión comparables e interoperabilidad honesta. Once
+herramientas MCP nuevas (144 en total) y una extensión del protocolo de
+batch (`$ref` con `path`) que permite componer sistemas constructivos
+completos en un solo paso de deshacer. La suite crece a 493 tests de
+Python y 10 tests Ruby nuevos del panel de administración.
+
+### Añadido
+
+- **Historial de revisiones persistente** (`qto_revisions.py` +
+  `tools_revisions.py`, ROADMAP §10): `save_revision` congela el
+  estado del proyecto —snapshot de medición v1.7 COMPLETO y, opcionalmente,
+  informe de cantidades v1.8 con sus hashes— en un almacén de disco
+  local (JSON por revisión, escritura atómica, `SKETCHUP_MCP_REVISIONS_DIR`
+  o `~/.sketchup_mcp/revisions`). `revision_hash` se calcula SOBRE EL
+  CONTENIDO (nombre/autor/fecha fuera): dos revisiones del mismo estado
+  dan el mismo hash → `save_revision` detecta el duplicado y lo reporta
+  en lugar de fingir un avance. La lectura VERIFICA el hash de cada
+  archivo: una revisión corrupta o manipulada se rechaza con error
+  claro y en `list_revisions` se marca `unreadable` (no se oculta).
+
+- **Informe de cambios por partida, planta y zona** (criterio §10):
+  `compare_revisions` combina las tres vistas del cambio — partidas
+  (diferencias absolutas y porcentuales por `rule_id`, omitidas
+  tratadas como ausentes), piezas por (planta, zona) con deltas de
+  área/volumen/longitud y herencia v1.7 de metadatos al contenedor,
+  y la geometría por entidad de §8.7 —. Si el perfil o los parámetros
+  cambiaron entre revisiones, `rule_changes` lo declara ANTES de
+  interpretar el resto y ninguna advertencia de §8.7 falta. Comparar
+  revisiones con BASES de unidades distintas está PROHIBIDO (se
+  rechaza con mensaje accionable), igual que comparar una revisión
+  consigo misma.
+
+- **Exportación de revisiones** (`export_revision_report`): dossier de
+  una revisión o informe de cambios en Markdown, JSON o CSV; inline
+  (con SHA-256) o escrito por el plugin bajo la política de archivos
+  v1.6 (raíces autorizadas, anti traversal/symlinks, sobrescritura
+  solo con `overwrite=true` y permiso `files.overwrite`). El whitelist
+  de `write_report_file` admite `.md` (texto inerte, nunca ejecutable).
+
+- **Comparación de revisiones de REGLAS** (`qto_compare.py` +
+  `compare_qto_profiles`): partidas añadidas/eliminadas/cambiadas
+  (fórmula, unidad, tipo, ámbito), parámetros con cambios de VALOR y
+  de PROCEDENCIA (fuente/autor/fecha: §8.1 — un precio que cambia de
+  fuente es un cambio de regla aunque el número coincida) y el
+  veredicto `compatible` para re-ejecutar informes de la revisión
+  antigua del perfil (detecta métricas nuevas exigidas por las
+  fórmulas). Ambos perfiles pasan por `validate_profile`: no se
+  compara basura.
+
+- **Biblioteca de sistemas constructivos** (`construction_systems.py` +
+  `tools_systems.py`): `muro_aberturas` (muro con puerta centrada y N
+  ventanas repartidas PROPORCIONALMENTE entre los tramos libres del
+  vano —nunca solapan la puerta—), `habitacion_matriz` (habitación
+  completa: 4 muros, suelo opcional, puerta frontal y ventanas en el
+  muro izquierdo), `forjado_vigado` (losa + 4 vigas de borde acortadas
+  al hueco interior) y `estructura_plantas` (niveles con capa
+  `N1 (+x,xx m)` + losa por planta a su elevación exacta). Cada
+  sistema: parámetros con rangos accionables (rango del catálogo en
+  metros, valores del usuario en la unidad pedida: 500 cm == 5 m),
+  enlace DECLARATIVO al perfil de partidas recomendado y a los
+  parámetros que el usuario debe aportar CON FUENTE. Orden de corte
+  con fundamento geométrico: ventanas primero, puerta al final (su
+  arranque en el suelo parte el contorno de la cara).
+
+- **Extensión de batch `$ref` + `path`** (`commands_extras.rb`):
+  `{"$ref": N, "path": "entity"}` referencia el muro que devuelve
+  `create_wall`, `{"$ref": N, "path": "walls.0"}` un muro del array de
+  `create_room`; la forma corta `{"$ref": N}` es idéntica a v1.3. Rutas
+  inexistentes fallan con las claves disponibles del resultado
+  (mensaje accionable). `walk_result_path` recorre hashes (symbol o
+  string) e índices de array. ATRIBUCIÓN: cada `create_opening`
+  RECREA el muro al certificar la resta; los sistemas encadenan cada
+  abertura con el muro renovado del paso anterior.
+
+- **Asistente de documentación de proyecto** (`doc_engine.py` +
+  `generate_project_documentation`): ensambla un informe Markdown
+  reproducible con diez secciones + anexo (objeto, modelo,
+  mediciones, partidas con omitidas declaradas, historial de
+  revisiones, comparación, clasificación, auditoría de solo lectura,
+  trazabilidad con hashes y advertencias). NADA SE INVENTA: cada
+  fuente ausente se declara «No disponible» con la herramienta que la
+  consigue y queda como `warning`; los datos de partida los recopila
+  de `get_model_stats`, las mediciones v1.7, los informes v1.8,
+  `validate_model` (solo lectura) y el almacén de revisiones.
+
+- **Interoperabilidad honesta** (`interop.py` + `tools_docs.py`):
+  `export_classification_schema` publica el diccionario de datos de la
+  clasificación v1.7 como JSON abierto autocontenido (13 clases con
+  definición es/en, metadatos tipados, conteos observados con fuente)
+  y la candidatura IFC4 por clase etiquetada `unvalidated` en CADA
+  registro. `get_interop_status` separa lo PROBADO (CSV/JSON/XLSX,
+  revisiones Markdown/JSON/CSV, diccionario, determinismo), lo
+  DEPENDIENTE de la instalación (exportador IFC de SketchUp Pro: no
+  probado aquí) y la INVESTIGACIÓN (mapeo IFC, códigos Uniclass/
+  OmniClass PENDIENTES de tablas oficiales: no se publican códigos no
+  verificados). `explicit_non_promises` fija por contrato que NO hay
+  compatibilidad BIM ni roundtrip prometidos. Investigación completa
+  y plan de validación en `docs/INTEROPERABILIDAD.md`.
+
+- **Panel de administración** (`status_panel.rb`): el panel de estado
+  (v1.5) gana la sección «Administración» de SOLO LECTURA: modo de
+  autenticación, `execute_ruby`, sesiones activas, integridad del
+  almacén de clientes, clientes con perfil y estado de revocación
+  (los revocados se LISTAN), registro de auditoría con verificación
+  de la cadena de hashes y cola de eventos depurada con el mismo
+  criterio que `Audit#scrub`. NINGÚN secreto viaja en el payload
+  (test Ruby dedicado). Un fallo interno de seguridad se REPORTA en
+  la tarjeta, jamás rompe el refresco.
+
+- **Booleanas encadenadas en el mock**: `punch_hole` del motor CSG
+  añade la vía alternativa de anillos de agujero directos
+  (`add_hole`, expuesto por el mock de tests desde v1.7 pero NO por
+  la API real de SketchUp) cuando la división por aristas no aplica.
+  En instalaciones reales la primera vía es la buena y esta no se
+  ejecuta; con el mock habilita composiciones encadenadas
+  (muro → ventanas → puerta) con volumen certificado exacto.
+
+- **Pruebas (§11.4)**: `tests/test_qto_revisions.py` (28: persistencia
+  atómica, integridad de hash, duplicados, comparabilidad, atribución
+  §8.7, informes deterministas), `tests/test_qto_compare.py` (12:
+  partidas/parámetros/procedencia, compatibilidad de re-ejecución
+  contra los 9 perfiles integrados), `tests/test_construction_systems.py`
+  (22: catálogo, rangos por unidad, encadenado $ref+path,
+  distribución anti-solape, determinismo), `tests/test_doc_engine.py`
+  (14: secciones completas, nada inventado, fuentes ausentes
+  declaradas), `tests/test_interop.py` (12: espejo del contrato Ruby,
+  candidaturas nunca validadas, sin códigos inventados, sin servicios
+  externos), `tests/test_e2e_v110.py` (22: ciclo profesional completo
+  sobre el mock —sistemas por batch atómico, revisiones, comparaciones
+  con atribución, exports auditados con .md, documentación, interop—),
+  `tests/test_panel_v110.rb` (10: resumen administrativo, CERO
+  secretos en el payload, revocados visibles, cola depurada, fallos
+  reportados sin romper gather).
+
+### Corregido
+
+- **`construction_systems`: rango por unidad**: el rango del catálogo
+  está en METROS y los valores del usuario en la unidad pedida: 500 cm
+  == 5 m es válido; los valores POR DEFECTO se interpretan en metros
+  siempre (detectado por test de equivalencia cm/m).
+- **Distribución de ventanas**: el reparto equiespaciado anterior podía
+  colocar ventanas dentro del vano de la puerta; ahora reparte
+  proporcionalmente entre los tramos libres con margen de extremos y
+  de puerta, y los mensajes de error dicen exactamente qué no cabe.
+
+### Notas
+
+- Los snapshots e informes de la SESIÓN (v1.8) siguen siendo LRU en
+  memoria; las REVISIONES persisten. `save_revision` valida que el
+  informe pertenezca al snapshot indicado antes de casarlos.
+- `export_revision_report` con `path` queda AUDITADO como
+  `report.write`, igual que los informes v1.8.
+
 ## [1.9.0] — 2026-12-26
 
 Advanced Modeling & Quality (ROADMAP Fase 4): modelado arquitectónico con

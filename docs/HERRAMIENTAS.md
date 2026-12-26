@@ -665,3 +665,85 @@ definición compartida por instancias se audita UNA vez).
 
 > `find_unclassified_entities` ya existía desde v1.7 (familia
 > Mediciones) y es el complemento natural de estas auditorías.
+
+## v1.10.0 — Professional Workflow (Revisiones y comparativas)
+
+Once herramientas nuevas (144 en total) más el panel de administración.
+Familias del ROADMAP Fase 5 (§10). La interoperabilidad honesta se
+documenta en [docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md).
+
+### Sistemas constructivos (biblioteca declarativa)
+
+Composiciones de varias piezas en UN solo paso de deshacer (batch
+atómico encadenado con `$ref`+`path`, extensión v1.10 del protocolo de
+batch: `{"$ref": N, "path": "entity"}` o `{"$ref": N, "path":
+"walls.0"}`). Cada pieza nace clasificada v1.7 con metadatos coherentes
+de planta/zona/sistema y el sistema declara el PERFIL de partidas
+recomendado y los parámetros que debes aportar CON FUENTE (§8.1).
+
+- **`list_construction_systems()`** — catálogo: 4 sistemas con
+  parámetros (rangos en metros; los tuyos en la unidad que pidas),
+  componentes y el enlace a las reglas.
+- **`build_construction_system(system, params?, unit?)`** — construye:
+  - `muro_aberturas`: muro + puerta centrada + N ventanas repartidas
+    PROPORCIONALMENTE entre los tramos libres (jamás solapan la
+    puerta; ventanas primero y puerta al final: su arranque en el
+    suelo parte el contorno de la cara).
+  - `habitacion_matriz`: habitación completa (4 muros, suelo, puerta
+    frontal, ventanas en el muro izquierdo).
+  - `forjado_vigado`: losa + 4 vigas de borde colgadas bajo su cara
+    inferior (las de eje Y se acortan al hueco: esquinas sin solape).
+  - `estructura_plantas`: niveles `N1 (+x,xx m)` + losa por planta a
+    su elevación exacta (la elevación es DATO, no desplazamiento).
+
+### Revisiones (historial persistente y comparables)
+
+- **`save_revision(name, description?, author?, snapshot_id?,
+  report_id?, unit?, include_hidden?)`** — congela el estado
+  (snapshot completo + informe opcional con sus hashes) en el almacén
+  de disco local. Detecta duplicados por hash de CONTENIDO
+  (`duplicate_of`) en lugar de fingir avance.
+- **`list_revisions()`** — historial con hashes; las ilegibles quedan
+  marcadas `unreadable` (no se ocultan).
+- **`get_revision(revision_id)`** — detalle público (el snapshot
+  incrustado no viaja: lo leen las comparaciones desde el almacén).
+- **`compare_revisions(old_revision_id, new_revision_id)`** — informe
+  de cambios por PARTIDA (absoluto y %), PIEZA por (planta, zona) con
+  herencia v1.7 de metadatos y geometría por entidad (§8.7); exige la
+  MISMA base de unidades y declara `rule_changes` antes de interpretar
+  el resto.
+- **`export_revision_report(format, revision_id? |
+  old_revision_id+new_revision_id, path?, overwrite?)`** — Markdown,
+  JSON o CSV; inline con SHA-256 o escrito por el plugin bajo la
+  política de archivos v1.6 (auditoría `report.write`).
+- **`compare_qto_profiles(old_profile_id, old_version?, new_profile_id?,
+  new_version?, new_profile?)`** — comparación de revisiones de
+  REGLAS: partidas y parámetros (valor Y procedencia, §8.1) y el
+  veredicto `compatible` para re-ejecutar informes.
+
+### Documentación e interoperabilidad
+
+- **`generate_project_documentation(title?, author?, description?,
+  snapshot_id?, report_id?, include_audit?)`** — informe Markdown
+  reproducible del proyecto: modelo, mediciones, partidas (con las
+  omitidas declaradas), historial de revisiones, clasificación,
+  auditoría de solo lectura y trazabilidad con hashes. NADA se
+  inventa: lo que falta se declara con la herramienta que lo consigue.
+- **`export_classification_schema(snapshot_id?)`** — diccionario de
+  datos ABIERTO de la clasificación v1.7 (13 clases es/en, metadatos
+  tipados, conteos observados con fuente) con la candidatura IFC4 por
+  clase etiquetada `unvalidated`.
+- **`get_interop_status()`** — qué es PROBADO, qué depende de la
+  instalación de SketchUp y qué es INVESTIGACIÓN; sin promesas BIM
+  (ver [docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md)).
+
+### Panel de administración (dentro de SketchUp)
+
+El panel de estado (v1.5) gana la sección «Administración», de solo
+lectura y SIN secretos: modo de autenticación, `execute_ruby`,
+sesiones, integridad del almacén de clientes, clientes con perfil y
+revocación (los revocados se listan), registro de auditoría con la
+cadena de hashes verificada y cola de eventos depurada como
+`Audit#scrub`. Los fallos internos se reportan en la tarjeta, nunca
+rompen el refresco. Ábrelo igual que siempre:
+`show_status_panel` o Extensiones → SketchUp MCP → Panel de estado.

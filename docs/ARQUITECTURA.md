@@ -125,6 +125,12 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 | `qto_engine.py` | v1.8: motor declarativo de reglas ADR-006 — árboles de expresión sin `eval`, álgebra dimensional (L/M/moneda), ciclos, tipos de cantidad, procedencia, determinismo |
 | `qto_profiles.py` | v1.8: los 9 perfiles integrados versionados (§8.3/§8.4) |
 | `qto_export.py` | v1.8: exportadores CSV/JSON/XLSX sin dependencias (SpreadsheetML mínimo con ZIP determinista) |
+| `qto_revisions.py` | v1.10: almacén de revisiones persistente (JSON por revisión, escritura atómica, hash de contenido verificado) + comparación por partida/planta/zona con herencia v1.7 y atribución de cambios de reglas (§8.7) |
+| `qto_compare.py` | v1.10: comparación de revisiones de REGLAS (partidas, parámetros con procedencia, compatibilidad de re-ejecución) |
+| `construction_systems.py` | v1.10: biblioteca declarativa de sistemas constructivos (expansión a batch atómico con `$ref`+`path`) |
+| `doc_engine.py` | v1.10: ensamblado puro de la documentación de proyecto (nada se inventa: lo que falta se declara) |
+| `interop.py` | v1.10: diccionario de datos de la clasificación (JSON abierto) + candidaturas IFC4 `unvalidated` + estado honesto de interoperabilidad |
+| `tools_revisions.py` / `tools_systems.py` / `tools_docs.py` | v1.10: las once herramientas MCP de revisiones, sistemas y documentación |
 | `templates.py` | Definición de las plantillas paramétricas (expansión a batch) |
 
 ### Bridge TCP/HTTP

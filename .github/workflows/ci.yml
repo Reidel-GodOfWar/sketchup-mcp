@@ -51,6 +51,10 @@ jobs:
         run: |
           ruby tests/test_measurements.rb
 
+      - name: "Tests v1.10 (panel de administración: sin secretos, auditoría)"
+        run: |
+          ruby tests/test_panel_v110.rb
+
       - name: Auditoría de dependencias (pip-audit)
         # fastmcp 4.1.8 (v1.6.1, Dependabot) cerró GHSA-7xgj-8392-5q4r
         # que pesaba sobre 3.2.0: ya no queda ninguna ignorancia de

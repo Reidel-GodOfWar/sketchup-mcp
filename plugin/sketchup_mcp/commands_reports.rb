@@ -8,7 +8,8 @@
 # - Security::FilePolicy.check_write!: raíces de exportación, anti
 #   traversal/symlinks y política de sobrescritura EXPLÍCITA (permiso
 #   files.overwrite del cliente + overwrite=true).
-# - Extensiones permitidas: .csv, .json, .xlsx (nunca código ejecutable).
+# - Extensiones permitidas: .csv, .json, .xlsx, .md (nunca código
+#   ejecutable; .md llegó en v1.10 para los informes de revisiones).
 # - Límite de tamaño (10 MiB) y contenido en binario para XLSX (base64).
 #
 # This software is released under the MIT License.
@@ -16,7 +17,7 @@
 module SketchupMCP
   module Commands
     REPORT_MAX_BYTES = 10 * 1024 * 1024
-    REPORT_EXTENSIONS = %w[csv json xlsx].freeze
+    REPORT_EXTENSIONS = %w[csv json xlsx md].freeze
 
     register('write_report_file') do |args|
       require_args(args, 'path', 'format')

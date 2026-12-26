@@ -8,7 +8,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 ┌──────────────────┐   MCP (stdio)   ┌───────────────────┐  TCP local o    ┌─────────────────────┐
 │  Cliente IA      │ ◄─────────────► │  Servidor MCP     │ ◄─────────────► │  Plugin Ruby        │
 │  (Claude, ...)   │   JSON-RPC      │  (Python)         │  HTTP/HTTPS LAN │  (dentro de         │
-│                  │                 │ 133 herramientas  │  + token        │   SketchUp Pro)     │
+│                  │                 │ 144 herramientas  │  + token        │   SketchUp Pro)     │
 └──────────────────┘                 └───────────────────┘                 └─────────────────────┘
 ```
 
@@ -45,7 +45,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 - **Biblioteca de componentes**: guarda y carga definiciones `.skp` reutilizables desde la carpeta Components del usuario.
 - **Escena**: cámara, zoom, capturas de la vista (PNG y base64 opcional), escenas (pages), selección.
 - **Archivos**: nuevo/abrir/guardar .skp, importar (.dwg, .obj, .stl...), exportar (.dae, .stl, .obj, .dwg...).
-- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 133 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
+- **Potencia completa**: `execute_ruby` ejecuta cualquier código de la SketchUp Ruby API para lo no cubierto por las 144 herramientas (con recetas listas en [docs/RECETAS_RUBY.md](docs/RECETAS_RUBY.md)).
 - **Unidades flexibles**: todas las herramientas aceptan `unit` (`m`, `cm`, `mm`, `ft`, `in`); internamente SketchUp trabaja en pulgadas y la conversión es automática.
 - **Mediciones trazables** (v1.7): `measure_entity`, `measure_selection`,
   `measure_geometry`, `get_model_measurements` y `validate_measurements`
@@ -77,15 +77,31 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
   deshacible en una sola operación. Motor booleano HÍBRIDO:
   nativo de Group (SketchUp Pro 8.0+) o CSG propio, con fallback
   siempre reportado ([docs/MOTOR_BOOLEANO.md](docs/MOTOR_BOOLEANO.md)).
+- **Flujo profesional** (v1.10): `save_revision` congela el estado
+  (mediciones + partidas con hashes) en un historial PERSISTENTE que
+  detecta duplicados y manipulaciones; `compare_revisions` produce el
+  informe de cambios por partida, planta y zona atribuyendo los
+  cambios de reglas (§8.7); `compare_qto_profiles` compara tus reglas
+  (valor Y procedencia); `export_revision_report` lo lleva a
+  Markdown/JSON/CSV con auditoría. Biblioteca de SISTEMAS
+  constructivos (muro con aberturas, habitación completa, forjado
+  con vigas, estructura de plantas) en un solo Ctrl+Z, piezas
+  clasificadas y enlazadas a sus perfiles de partidas.
+  `generate_project_documentation` ensambla la documentación del
+  proyecto SIN inventar nada, y `export_classification_schema` /
+  `get_interop_status` publican la interoperabilidad honesta: lo
+  probado, lo dependiente de la instalación y la investigación IFC
+  SIN promesas BIM
+  ([docs/INTEROPERABILIDAD.md](docs/INTEROPERABILIDAD.md)).
 
 ## Componentes del repositorio
 
 | Carpeta | Contenido |
 | --- | --- |
-| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 122 comandos, panel de estado |
-| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 133 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
+| `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 122 comandos, panel de estado y administración |
+| `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 144 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 386 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.9.0; v1.5.1: ciclo de vida de documentos, validación de booleanas y hardening HTTP; v1.7: mediciones trazables; v1.8: cantidades y perfiles declarativos; v1.9: arquitectura, motor booleano híbrido y auditoría) y 138 en Ruby puro (motor booleano + corpus híbrido + contratos v1.9 + panel/cancelación/TLS) |
+| `tests/` | Mock de SketchUp en Ruby + 493 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.10.0; v1.7: mediciones trazables; v1.8: cantidades declarativas; v1.9: arquitectura y auditoría; v1.10: revisiones comparables, sistemas constructivos, documentación e interop) y 148 en Ruby puro (motor booleano + corpus híbrido + contratos v1.9 + panel/cancelación/TLS + panel de administración) |
 | `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)

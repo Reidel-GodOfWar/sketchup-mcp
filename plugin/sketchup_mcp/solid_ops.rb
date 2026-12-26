@@ -1427,26 +1427,83 @@ module SketchupMCP
       [created, warnings.uniq]
     end
 
-    # Perfora un agujero: dibuja su contorno dentro de la cara y borra la
-    # tapa que crea SketchUp. Si no aplica (p. ej. el mock), se ignora: la
-    # cara exterior ya quedó creada.
+    # Perfora un agujero: dibuja su contorno dentro de la cara y borra
+    # la tapa que crea SketchUp. Si la división por aristas no aplica
+    # (p. ej. el mock de los tests, que no divide caras), intenta la
+    # vía alternativa de anillos de agujero directos (add_hole, expuesto
+    # por el mock v1.7 pero NO por la API real de SketchUp): en
+    # instalaciones reales la primera vía es la buena y esta no se
+    # ejecuta nunca. Sin agujero, la cara exterior queda íntegra y las
+    # booleanas encadenadas detectan el resultado como no manifold.
     def punch_hole(ents, hole_pts)
       pts = hole_pts.map { |p| Geom::Point3d.new(p[0], p[1], p[2]) }
+      drew = true
       pts.each_index do |i|
         begin
           ents.add_line(pts[i], pts[(i + 1) % pts.length])
         rescue StandardError
-          return
+          drew = false
+          break
         end
       end
+      erased = false
+      if drew
+        begin
+          ents.to_a.each do |e|
+            next unless e.is_a?(Sketchup::Face) && loop_matches?(e, pts)
+            e.erase!
+            erased = true
+            break
+          end
+        rescue StandardError
+          nil
+        end
+      end
+      return if erased
       begin
         ents.to_a.each do |e|
-          next unless e.is_a?(Sketchup::Face) && loop_matches?(e, pts)
-          e.erase!
+          next unless e.is_a?(Sketchup::Face) && e.respond_to?(:add_hole)
+          next unless ring_coplanar_with_face?(e, pts)
+          e.add_hole(pts)
           break
         end
       rescue StandardError
         nil
+      end
+    end
+
+    # ¿Está el anillo del agujero en el PLANO del contorno de la cara?
+    # Evita perforar a ciegas: solo la cara cuya envolvente contiene el
+    # anillo (misma orientación de Newell) recibe el agujero.
+    def ring_coplanar_with_face?(face, pts)
+      fpts = face.outer_loop.vertices.map(&:position)
+      return false if fpts.nil? || fpts.empty? || fpts.length < 3
+      nx = ny = nz = 0.0
+      fpts.each_index do |i|
+        a = fpts[i]
+        b = fpts[(i + 1) % fpts.length]
+        nx += (a.y - b.y) * (a.z + b.z)
+        ny += (a.z - b.z) * (a.x + b.x)
+        nz += (a.x - b.x) * (a.y + b.y)
+      end
+      len = Math.sqrt(nx * nx + ny * ny + nz * nz)
+      return false if len < 1e-12
+      nx /= len
+      ny /= len
+      nz /= len
+      cx = fpts.sum(&:x) / fpts.length
+      cy = fpts.sum(&:y) / fpts.length
+      cz = fpts.sum(&:z) / fpts.length
+      # además de coplanarios, dentro de la envolvente de la cara
+      bmin = [fpts.map(&:x).min, fpts.map(&:y).min, fpts.map(&:z).min]
+      bmax = [fpts.map(&:x).max, fpts.map(&:y).max, fpts.map(&:z).max]
+      tol = 1e-6
+      pts.all? do |p|
+        d = (p.x - cx) * nx + (p.y - cy) * ny + (p.z - cz) * nz
+        inside = p.x >= bmin[0] - tol && p.x <= bmax[0] + tol &&
+                 p.y >= bmin[1] - tol && p.y <= bmax[1] + tol &&
+                 p.z >= bmin[2] - tol && p.z <= bmax[2] + tol
+        d.abs < 1e-6 && inside
       end
     end
 

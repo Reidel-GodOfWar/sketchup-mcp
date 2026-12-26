@@ -368,6 +368,52 @@ Las herramientas de auditoría son de solo lectura por defecto. La reparación d
 
 ---
 
+## 11-bis. Flujo profesional (v1.10.0)
+
+Reglas de las familias de revisiones, sistemas constructivos,
+documentación e interoperabilidad. (Sin renumerar las secciones
+siguientes: §12+ conserva sus números citados por otras guías.)
+
+### Revisiones
+
+1. Una revisión es EVIDENCIA: incrusta el snapshot completo y el
+   informe con sus hashes; el hash de contenido (`revision_hash`)
+   excluye identidad (nombre/autor/fecha) para detectar duplicados.
+2. La lectura VERIFICA el hash de cada archivo del almacén; corrupta
+   o manipulada se rechaza con error claro y se lista `unreadable`.
+3. `compare_revisions` exige la MISMA base de unidades; los cambios de
+   reglas se declaran (`rule_changes`) ANTES de interpretar el resto
+   (§8.7); las partidas omitidas se tratan como ausentes.
+4. El almacén vive en disco local (`SKETCHUP_MCP_REVISIONS_DIR` o
+   `~/.sketchup_mcp/revisions`): NUNCA un servicio externo.
+
+### Sistemas constructivos
+
+5. Cada sistema se expande a comandos base EXISTENTES en un batch
+   atómico; encadena con `{"$ref": N, "path": "..."}` (extensión
+   v1.10: la forma corta es idéntica a v1.3).
+6. Cada `create_opening` RECREA el muro: la abertura siguiente
+   referencia el muro renovado del paso ANTERIOR, no el original.
+7. Orden de corte: ventanas primero (agujeros interiores), puerta al
+   final (partir el contorno al final da geometría más limpia); las
+   ventanas NUNCA solapan el vano de la puerta (reparto proporcional
+   entre tramos libres).
+8. Rangos del catálogo en METROS; valores del usuario en la unidad
+   pedida; los valores por defecto se interpretan en metros.
+
+### Documentación e interoperabilidad
+
+9. El asistente ENSAMBLA, no calcula: lo que falta se declara «No
+   disponible» con la herramienta que lo consigue; jamás se rellena.
+10. La candidatura IFC viaja SIEMPRE etiquetada `unvalidated`; ningún
+    texto del proyecto promete compatibilidad BIM, roundtrip ni
+    códigos Uniclass/OmniClass sin tablas oficiales
+    (docs/INTEROPERABILIDAD.md).
+11. El panel de administración es de SOLO LECTURA y sin secretos: el
+    payload se depura con el mismo criterio que `Audit#scrub`.
+
+---
+
 ## 12. Identidad y referencias de entidades
 
 - Evaluar `persistent_id` y `InstancePath` cuando estén disponibles.

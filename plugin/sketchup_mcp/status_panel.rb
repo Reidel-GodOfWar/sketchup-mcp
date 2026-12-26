@@ -8,6 +8,12 @@
 #   • Log de eventos en vivo (últimas 200 entradas): comandos ejecutados con
 #     su duración, errores, cancelaciones, conexiones.
 #
+# v1.10 — ADMINISTRACIÓN (ROADMAP §10: extender el panel hacia
+# conexiones, clientes, permisos, logs y trabajos), de SOLO LECTURA:
+#   • Tarjeta «Administración»: modo de autenticación, execute_ruby,
+#     clientes registrados (nombre, perfil, revocados — NUNCA secretos),
+#     sesiones activas y estado de la cadena de auditoría con su cola.
+#
 # El panel NO ejecuta nada bloqueante en el hilo principal: el ping corre en
 # un hilo aparte y publica el resultado en el log de eventos. Se abre desde
 # el menú (Extensiones → SketchUp MCP → Panel de estado) o desde la
@@ -216,8 +222,58 @@ module SketchupMCP
         tcp: tcp,
         http: http,
         model: @last_model_stats,
+        admin: security_admin_summary,
         log: SketchupMCP.event_log.items.last(120)
       }
+    end
+
+    # ----------------------------------------------------------------
+    # v1.10 — Administración (solo lectura, sin secretos)
+    # ----------------------------------------------------------------
+
+    # Resumen administrativo para la tarjeta del panel. Nunca lanza:
+    # un fallo de seguridad no debe romper el estado visible; en su
+    # lugar se reporta el error para actuar sobre él.
+    def security_admin_summary
+      return { 'booted' => false,
+               'note' => 'seguridad sin arrancar (bootstrap pendiente)' } \
+        unless defined?(SketchupMCP::Security) &&
+               SketchupMCP::Security.respond_to?(:booted?) &&
+               SketchupMCP::Security.booted?
+      store = SketchupMCP::Security.store
+      clients = store.all_clients.map do |c|
+        {
+          'id' => c['id'].to_s,
+          'name' => c['name'].to_s,
+          'profile' => c['profile'].to_s,
+          'revoked' => c['revoked'] == true
+        }
+      end
+      audit_ok = SketchupMCP::Security::Audit.ok
+      chain_valid = nil
+      tail = []
+      if audit_ok
+        entries, chain_valid, = SketchupMCP::Security::Audit.read_verified(
+          limit: 8
+        )
+        tail = entries.last(8).map do |e|
+          { 'ts' => e['ts'].to_s, 'event' => e['event'].to_s,
+            'data' => e['data'].is_a?(Hash) ? e['data'].reject { |k, _| %w[secret token mac key password code].include?(k.to_s) } : {} }
+        end
+      end
+      {
+        'booted' => true,
+        'corrupt' => store.corrupt == true,
+        'auth_mode' => SketchupMCP::Security.tcp_auth_mode.to_s,
+        'ruby_execute' => SketchupMCP::Security.ruby_execute_enabled? == true,
+        'clients' => clients,
+        'sessions' => SketchupMCP::Security::Sessions.count,
+        'audit_ok' => audit_ok,
+        'audit_chain_valid' => chain_valid,
+        'audit_tail' => tail
+      }
+    rescue StandardError => e
+      { 'booted' => true, 'error' => "#{e.class}: #{e.message}" }
     end
 
     def refresh
@@ -293,6 +349,9 @@ module SketchupMCP
         .ev.error .m { color: var(--error); }
         .ev.cancel .m { color: var(--cancel); }
         .ev.info .m { color: var(--text); }
+        .tail { margin-top: 6px; font: 11px/1.6 Consolas, "Courier New", monospace; }
+        .tail .a { color: var(--dim); }
+        .tail .e { color: var(--text); }
         footer { color: var(--dim); font-size: 11px; margin-top: 8px; }
       </style>
       </head>
@@ -326,6 +385,27 @@ module SketchupMCP
             <div class="row"><span class="k">Entidades / selección</span>
               <span id="m-ents"></span></div>
             <div class="row"><span class="k">Capas / cambios</span><span id="m-layers"></span></div>
+          </div>
+          <div class="card">
+            <h2>Administración — seguridad</h2>
+            <div class="row"><span class="k">Autenticación</span>
+              <span id="adm-auth"></span></div>
+            <div class="row"><span class="k">execute_ruby</span>
+              <span id="adm-ruby"></span></div>
+            <div class="row"><span class="k">Sesiones activas</span>
+              <span id="adm-sessions"></span></div>
+            <div class="row"><span class="k">Almacén de clientes</span>
+              <span id="adm-store"></span></div>
+            <div class="row"><span class="k">Clientes</span>
+              <span id="adm-clients"></span></div>
+          </div>
+          <div class="card">
+            <h2>Administración — auditoría</h2>
+            <div class="row"><span class="k">Registro</span>
+              <span id="adm-audit"></span></div>
+            <div class="row"><span class="k">Cadena de hashes</span>
+              <span id="adm-chain"></span></div>
+            <div id="adm-tail" class="tail"></div>
           </div>
         </div>
 
@@ -400,6 +480,64 @@ module SketchupMCP
                 data.model.entities + ' / ' + data.model.selection;
               document.getElementById('m-layers').textContent =
                 data.model.layers + (data.model.modified ? ' · sin guardar' : ' · guardado');
+              var adm = data.admin || {};
+              var admAuth = document.getElementById('adm-auth');
+              var admRuby = document.getElementById('adm-ruby');
+              var admSessions = document.getElementById('adm-sessions');
+              var admStore = document.getElementById('adm-store');
+              var admClients = document.getElementById('adm-clients');
+              var admAudit = document.getElementById('adm-audit');
+              var admChain = document.getElementById('adm-chain');
+              var admTail = document.getElementById('adm-tail');
+              if (!adm.booted) {
+                admAuth.textContent = '—'; admRuby.textContent = '—';
+                admSessions.textContent = '—'; admStore.textContent = '—';
+                admClients.textContent = 'sin arrancar';
+                admAudit.textContent = '—'; admChain.textContent = '—';
+                admTail.innerHTML = '<span class="a">' +
+                  String(adm.note || 'seguridad sin arrancar') + '</span>';
+              } else if (adm.error) {
+                admAuth.textContent = 'error'; admRuby.textContent = '—';
+                admSessions.textContent = '—'; admStore.textContent = '—';
+                admClients.textContent = '—';
+                admAudit.textContent = '—'; admChain.textContent = '—';
+                admTail.innerHTML = '<span class="e">' +
+                  String(adm.error) + '</span>';
+              } else {
+                admAuth.textContent = adm.auth_mode;
+                admRuby.innerHTML = badge(!adm.ruby_execute,
+                  adm.ruby_execute ? 'ACTIVADO (riesgo)' : 'desactivado');
+                admSessions.textContent = adm.sessions;
+                admStore.innerHTML = badge(!adm.corrupt,
+                  adm.corrupt ? 'CORRUPTO' : 'integro');
+                var cl = (adm.clients || []).map(function (c) {
+                  return (c.name || c.id) + ' (' + c.profile + ')' +
+                    (c.revoked ? ' [revocado]' : '');
+                });
+                admClients.textContent = cl.length ? cl.join(', ') : 'ninguno';
+                admAudit.innerHTML = badge(adm.audit_ok,
+                  adm.audit_ok ? 'ACTIVO' : 'INACTIVO (dir. no escribible)');
+                admChain.innerHTML = adm.audit_chain_valid === null ? '—' :
+                  badge(adm.audit_chain_valid === true,
+                    adm.audit_chain_valid === true ? 'VÁLIDA' : 'ROTA (intervención)');
+                var tailHtml = '';
+                (adm.audit_tail || []).forEach(function (e) {
+                  var extra = '';
+                  var d = e.data || {};
+                  var keys = Object.keys(d);
+                  if (keys.length) {
+                    extra = ' ' + keys.map(function (k) {
+                      return k + '=' + d[k];
+                    }).join(' ');
+                  }
+                  tailHtml += '<div><span class="a">' +
+                    String(e.ts || '').replace('T', ' ').replace('Z', '') +
+                    '</span> <span class="e">' + String(e.event) + extra +
+                    '</span></div>';
+                });
+                admTail.innerHTML = tailHtml ||
+                  '<span class="a">(sin eventos de auditoría todavía)</span>';
+              }
               var cur = data.tcp.current_command;
               document.getElementById('cur-label').textContent = cur ?
                 'Ejecutando:' : 'Sin operación en curso';

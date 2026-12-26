@@ -142,11 +142,17 @@ module SketchupMCP
     end
 
     # Sustituye recursivamente {"$ref": N} por la referencia de entidad
-    # devuelta por el paso N del mismo batch.
+    # devuelta por el paso N del mismo batch. Desde v1.10.0 admite la
+    # RUTA dentro del resultado: {"$ref": N, "path": "entity"} toma
+    # res['entity'] (p. ej. create_wall devuelve la referencia bajo esa
+    # clave) y {"$ref": N, "path": "walls.0"} un elemento de un array.
+    # La forma corta {"$ref": N} sigue siendo la referencia completa
+    # cuando el paso devuelve una referencia plana (add_group...).
     def resolve_refs(obj, results, current_idx)
       case obj
       when Hash
-        if obj.key?('$ref') && obj.length == 1
+        if obj.key?('$ref') && obj.length <= 2 &&
+           (obj.length == 1 || obj.key?('path'))
           ref = obj['$ref']
           unless ref.is_a?(Integer) && ref >= 0
             raise ArgumentError,
@@ -159,12 +165,25 @@ module SketchupMCP
                   "anteriores (#{current_idx} resultados disponibles)"
           end
           res = results[ref][:result]
-          has_ref = res.is_a?(Hash) &&
-                    (res[:type] || res['type']) && (res[:id] || res['id'])
-          unless has_ref
-            raise ArgumentError,
-                  "batch[#{ref}] (#{results[ref][:command]}) no devolvió una " \
-                  'referencia de entidad usable por $ref'
+          path = obj['path']
+          if path
+            res = walk_result_path(res, path, ref, current_idx, results)
+            has_ref = res.is_a?(Hash) &&
+                      (res[:type] || res['type']) && (res[:id] || res['id'])
+            unless has_ref
+              raise ArgumentError,
+                    "batch[#{ref}] (#{results[ref][:command]}): la ruta " \
+                    "'#{path}' no lleva a una referencia de entidad " \
+                    '(hace falta un objeto con type e id)'
+            end
+          else
+            has_ref = res.is_a?(Hash) &&
+                      (res[:type] || res['type']) && (res[:id] || res['id'])
+            unless has_ref
+              raise ArgumentError,
+                    "batch[#{ref}] (#{results[ref][:command]}) no devolvió una " \
+                    'referencia de entidad usable por $ref'
+            end
           end
           stringify_keys(res)
         else
@@ -175,6 +194,40 @@ module SketchupMCP
       else
         obj
       end
+    end
+
+    # Camina una ruta "a.b.2" dentro del resultado de un paso del batch:
+    # claves de hash (symbol o string) e índices de array. Falla con un
+    # mensaje accionable si la ruta no existe (v1.10: composición de
+    # sistemas constructivos).
+    def walk_result_path(res, path, ref, current_idx, results)
+      current = res
+      path.to_s.split('.').each do |segment|
+        label = "batch[#{ref}] (#{results[ref][:command]}): ruta " \
+                "'#{path}'"
+        unless current.is_a?(Hash) || current.is_a?(Array)
+          raise ArgumentError,
+                "#{label} se sale del resultado en el segmento " \
+                "'#{segment}' (paso actual batch[#{current_idx}])"
+        end
+        if current.is_a?(Array)
+          idx = segment.to_i.to_s == segment ? segment.to_i : -1
+          unless idx >= 0 && idx < current.length
+            raise ArgumentError,
+                  "#{label}: índice '#{segment}' fuera del array " \
+                  "(0..#{current.length - 1})"
+          end
+          current = current[idx]
+        else
+          unless current.key?(segment.to_sym) || current.key?(segment)
+            raise ArgumentError,
+                  "#{label}: no existe la clave '#{segment}' en el " \
+                  "resultado (claves: #{current.keys.map(&:to_s).sort.join(', ')})"
+          end
+          current = current.key?(segment.to_sym) ? current[segment.to_sym] : current[segment]
+        end
+      end
+      current
     end
   end
 end

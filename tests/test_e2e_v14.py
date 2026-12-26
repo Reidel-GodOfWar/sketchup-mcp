@@ -160,7 +160,7 @@ class TestHTTPTransport(unittest.TestCase):
 
     def test_command_roundtrip(self):
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.9.0")
+        self.assertEqual(versions["plugin"], "1.10.0")
         box = self.bridge.call("add_box", {"origin": [0, 0, 0], "width": 12,
                                            "depth": 12, "height": 12})
         self.assertEqual(box["type"], "face")
@@ -223,7 +223,7 @@ class TestHTTPTransport(unittest.TestCase):
         self.assertTrue(status["tcp"]["running"])
         self.assertTrue(status["http"]["running"])
         self.assertTrue(status["http_token_set"])
-        self.assertEqual(status["versions"]["plugin"], "1.9.0")
+        self.assertEqual(status["versions"]["plugin"], "1.10.0")
 
 
 class TestMultiModel(unittest.TestCase):
