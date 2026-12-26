@@ -488,6 +488,50 @@ module SketchupMCP
       faces
     end
 
+    # v1.9 (auditoría §9.3): aristas de FRONTERA de un conjunto de caras —
+    # las dirigidas sin su inversa (o con uso distinto de 1). Cada arista
+    # dirigida de una cáscara cerrada aparece exactamente una vez y su
+    # inversa también; lo que no cumpla eso es una fuga del shell.
+    # Devuelve [{start:, end_pt:, forward:, backward:}] con los segmentos
+    # en coords 3D (un segmento por arista dirigida problemática).
+    def open_edges(faces, tol)
+      edges = Hash.new(0)
+      points = {}
+      add = lambda do |pts|
+        pts.each_index do |i|
+          p1 = pts[i]; p2 = pts[(i + 1) % pts.length]
+          k1 = snap_key(p1, tol); k2 = snap_key(p2, tol)
+          next if k1 == k2
+          points[k1] ||= p1
+          points[k2] ||= p2
+          edges["#{k1}|#{k2}"] += 1
+        end
+      end
+      faces.each do |f|
+        add.call(f[:outer])
+        (f[:holes] || []).each { |h| add.call(h) }
+      end
+      out = []
+      edges.each do |k, count|
+        k1, k2 = k.split('|')
+        rev = edges["#{k2}|#{k1}"].to_i
+        next if count == 1 && rev == 1
+        out << { start: points[k1], end_pt: points[k2],
+                 forward: count, backward: rev }
+      end
+      out
+    end
+
+    # v1.9 (motor híbrido §9.2): ¿esta instalación de SketchUp expone las
+    # booleanas nativas de Group? (SketchUp 8.0+ Pro: union/subtract/
+    # intersect/trim/split/outer_shell). Sondeo en TIEMPO DE EJECUCIÓN
+    # sobre la clase cargada — nunca se asume por número de versión.
+    def native_booleans_available?
+      klass = defined?(Sketchup::Group) ? Sketchup::Group : nil
+      !klass.nil? && klass.method_defined?(:union) &&
+        klass.method_defined?(:subtract) && klass.method_defined?(:intersect)
+    end
+
     # Caja envolvente [bmin, bmax] de los bucles 3D de una cara.
     def face_bounds3d(outer, holes)
       bmin = nil; bmax = nil

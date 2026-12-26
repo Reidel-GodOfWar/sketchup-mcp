@@ -41,16 +41,42 @@ module SketchupMCP
       val.is_a?(Numeric) ? val : default
     end
 
+    # v1.9: normaliza referencias {type, id, ...}: llegan del protocolo
+    # JSON (claves de cadena) y de llamadas INTERNAS del plugin —
+    # entity_ref devuelve símbolos y create_opening, por ejemplo, resuelve
+    # su propio resultado con find_entity(sub['result']).
+    def entity_ref_args(ref)
+      out = {}
+      ref.each do |k, v|
+        out[k.to_s] = v.is_a?(Hash) ? entity_ref_args(v) : v
+      end
+      out
+    end
+
     # Resuelve una entidad por entity_id: {model, entities, definition...}
     def find_entity(entity_id)
       model = Sketchup.active_model
+      entity_id = entity_ref_args(entity_id) if entity_id.is_a?(Hash)
       case entity_id['type']
       when 'model' then model
       when 'entities'
         container = find_entity(entity_id['parent'])
         container.respond_to?(:entities) ? container.entities : nil
       when 'group'
-        resolve_group(model, entity_id['id'])
+        # v1.9: además de por entityID, un grupo puede referirse por
+        # NOMBRE (entity_ref lo incluye; un cliente que devuelva la ref
+        # sin id debe seguir resolviendo). Primero id (más preciso),
+        # luego nombre si el id no resuelve.
+        g = resolve_group(model, entity_id['id'])
+        if g.nil? && entity_id['name'] && !entity_id['name'].to_s.empty?
+          walk_entities(model.entities) do |e|
+            if e.is_a?(Sketchup::Group) && e.name == entity_id['name']
+              g = e
+              break
+            end
+          end
+        end
+        g
       when 'component'
         container = entity_id['parent'] ? find_entity(entity_id['parent']) : model
         ents = container.respond_to?(:entities) ? container.entities : model.entities
@@ -278,10 +304,20 @@ module SketchupMCP
     end
 
     # Encuentra una entidad por entityID (número) o referencia {type,id}.
+    # v1.9: una referencia que NO resuelve lanza error claro — devolver nil
+    # en silencio producía fallos confusos aguas abajo (p. ej. "necesita un
+    # muro que sea grupo" cuando el problema era un entityID ya borrado).
     def find_entity_by_any(ref)
       return ref if ref.is_a?(Sketchup::Entity)
       if ref.is_a?(Hash)
-        return find_entity(ref)
+        entity = find_entity(ref)
+        if entity.nil?
+          raise ArgumentError,
+                "No se encontró la entidad referida por #{ref.inspect} " \
+                '(¿se borró o se reemplazó por una operación booleana? ' \
+                'vuelve a listar el modelo con list_entities)'
+        end
+        return entity
       end
       id = ref.to_i
       model = Sketchup.active_model
@@ -307,3 +343,5 @@ require File.join(File.dirname(__FILE__), 'commands_models')
 require File.join(File.dirname(__FILE__), 'commands_security')
 require File.join(File.dirname(__FILE__), 'commands_measurements')
 require File.join(File.dirname(__FILE__), 'commands_reports')
+require File.join(File.dirname(__FILE__), 'commands_architectural')
+require File.join(File.dirname(__FILE__), 'commands_audit')

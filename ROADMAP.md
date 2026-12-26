@@ -206,7 +206,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 | 1.6.0 | Security Foundation | Autenticación, permisos, Ruby gate, auditoría, hardening, cadena de suministro | **Hecho** (2026-12-26) |
 | 1.7.0 | Measurement Engine | Extracción geométrica, unidades, clasificación y mediciones | **Hecho** (2026-12-26) |
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | **Hecho** (2026-12-26) |
-| 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | Planificada |
+| 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | **Hecho** (2026-12-26) |
 | 1.10.0 | Professional Workflow | Revisión, comparación, reportes e interoperabilidad ampliada | Planificada |
 
 La secuencia es una propuesta. Una versión no se publica por haber llegado a una fecha, sino al superar sus criterios de aceptación.
@@ -641,6 +641,22 @@ Cada herramienta con contrato paramétrico claro, unidades explícitas, validaci
 - El motor booleano supera un corpus de regresión documentado.
 - Las reparaciones tienen previsualización o resumen del alcance.
 - Las auditorías no modifican el modelo por defecto.
+
+**Verificación (2026-12-26, v1.9.0 publicada):** todos los criterios
+superados con pruebas. Metadatos consistentes: cada herramienta
+arquitectónica clasifica su grupo v1.7 (`source: tool:<nombre>`,
+`review_state: confirmed`) y las piezas entran en
+`get_model_measurements` SIN pasos extra (E2E `test_e2e_v19.py`:
+muro 2,25 m³ del corpus §11.5, abertura verificada 0,27 m³,
+escalera `expected_volume` == medido, habitación sin esquinas
+duplicadas, patrones que heredan la clase, datum excluido). Corpus de
+regresión del motor híbrido: `tests/test_solid_ops_v19.rb`, 12 casos
+documentados en `docs/MOTOR_BOOLEANO.md` (auto/native/csg, fallback
+reportado, operandos intactos ante fallo, matriz de capacidades viva).
+Previsualización: `repair_model` sin `authorize=true` devuelve
+EXACTAMENTE el plan de `preview_operation` (E2E). Solo lectura: todas
+las auditorías certifican `model_modified=false` (26 tests Ruby + E2E),
+incluida la severidad `info` para datum/marcadores `include=false`.
 
 ---
 

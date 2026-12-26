@@ -63,28 +63,6 @@ def wall_faces(l: float, h: float, t: float) -> list[list[list[float]]]:
          [l * m, 0, t * m]],
     ]
 
-# Caja del muro 5 × 0,15 × 3 m (corpus §11.5): seis quads orientados
-# hacia fuera, mismas convenciones que el cubo v1.7 (cáscara cerrada →
-# volumen certificado 2,25 m³). El mock no implementa pushpull, así
-# que el sólido se construye con caras explícitas.
-WALL_L, WALL_H, WALL_T = 5.0, 0.15, 3.0
-
-
-def wall_faces(l: float, h: float, t: float) -> list[list[list[float]]]:
-    """6 caras de la caja [0..l, 0..h, 0..t] con normales hacia fuera."""
-    m = M
-    return [
-        [[0, 0, 0], [0, h * m, 0], [l * m, h * m, 0], [l * m, 0, 0]],
-        [[0, 0, t * m], [l * m, 0, t * m], [l * m, h * m, t * m],
-         [0, h * m, t * m]],
-        [[0, 0, 0], [l * m, 0, 0], [l * m, 0, t * m], [0, 0, t * m]],
-        [[l * m, h * m, 0], [0, h * m, 0], [0, h * m, t * m],
-         [l * m, h * m, t * m]],
-        [[0, 0, 0], [0, 0, t * m], [0, h * m, t * m], [0, h * m, 0]],
-        [[l * m, 0, 0], [l * m, h * m, 0], [l * m, h * m, t * m],
-         [l * m, 0, t * m]],
-    ]
-
 
 def wait_port(port: int, timeout: float = 5.0) -> None:
     deadline = time.time() + timeout

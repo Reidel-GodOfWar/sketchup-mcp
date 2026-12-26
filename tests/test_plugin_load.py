@@ -196,7 +196,7 @@ class TestPluginLoadChain(unittest.TestCase):
                                 "el arranque no creó el cliente default")
         self.assertFalse(report.get("security_corrupt"),
                          "el almacén recién creado no puede estar corrupto")
-        self.assertEqual(report.get("ext_version"), "1.8.0")
+        self.assertEqual(report.get("ext_version"), "1.9.0")
 
     def test_bootstrap_starts_server_on_configured_port(self):
         """El servidor arranca solo en el puerto guardado (autostart)."""

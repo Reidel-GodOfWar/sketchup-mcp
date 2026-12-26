@@ -14,5 +14,5 @@ Licencia MIT.
 
 from .bridge import SketchupBridge, BridgeError
 
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 __all__ = ["SketchupBridge", "BridgeError"]

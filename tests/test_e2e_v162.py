@@ -150,7 +150,7 @@ class TestAutoDiscoveryE2E(unittest.TestCase):
         self.assertTrue(box.get("guid") or box.get("name") or box)
 
         versions = self._payload(self._tool("get_versions"))
-        self.assertEqual(versions["plugin"], "1.8.0")
+        self.assertEqual(versions["plugin"], "1.9.0")
         self.assertIn("ruby", versions)
 
     def test_03_store_was_the_only_source(self):

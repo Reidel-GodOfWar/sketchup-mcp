@@ -542,3 +542,126 @@ llevan siempre su tipo visible (§8.2).
 > despiece modelado + peso lineal parametrizado con fuente (§8.4). Las
 > cantidades de compra (desperdicio, envases, redondeos) son partidas
 > `purchase` separadas de las mediciones.
+
+---
+
+## v1.9.0 — Advanced Modeling & Quality (Arquitectura y Calidad)
+
+Veintitrés herramientas nuevas (133 en total). Dos familias del ROADMAP
+Fase 4 (§9): modelado arquitectónico con contratos verificados y
+auditoría/reparación del modelo. Documentación del motor booleano
+híbrido en [docs/MOTOR_BOOLEANO.md](MOTOR_BOOLEANO.md).
+
+### Arquitectura (§9.1)
+
+Contrato común: unidades explícitas (convierte el servidor a pulgadas),
+cada pieza nace en su PROPIO grupo con nombre, metadatos v1.7
+(`classification`, `level`, `zone`, `system`, `source: tool:<nombre>`,
+`review_state: confirmed`) — la cadena de mediciones y cantidades las
+reconoce SIN pasos extra — y resultado VERIFICABLE (manifold, volumen
+por teorema de la divergencia y bounding box). Antes de duplicar,
+compara con `build_from_template` (casa, edificio, mesa, silla...).
+
+- **`create_wall(origin, length, height, thickness, direction?, name?,
+  level?, zone?, system?, unit?)`** — muro sólido clasificado `wall`.
+  Ej.: `length=5, height=3, thickness=0.15, unit='m'` → 2,25 m³
+  certificados (corpus §11.5).
+- **`create_floor(origin, width, depth, thickness, ...)`** — suelo con
+  canto (`floor`, volumen real para las partidas de pavimento).
+- **`create_slab(origin, width, depth, thickness, ...)`** — losa
+  estructural (`slab`: hormigón, no acabado).
+- **`create_beam(origin, length, width, height, direction?, ...)`** —
+  viga prismática (`beam`).
+- **`create_column(origin, width, depth, height, shape?, radius?,
+  segments?, ...)`** — columna rectangular o circular (prisma regular
+  de N lados, 3..96, volumen analítico).
+- **`create_roof(origin, width, depth, roof_type?, thickness?, height?,
+  overhang?, ...)`** — cubierta plana (con canto y alero) o a dos
+  aguas (prisma; el caballete va paralelo al eje mayor de la huella).
+- **`create_staircase(origin, width, total_rise, steps, step_run,
+  direction?, ...)`** — escalera maciza como PRISMA de sección
+  escalonada (una sola cáscara manifold; las cajas apiladas dejan
+  T-junctions). `expected_volume` certificado junto al medido.
+- **`create_room(origin, width, depth, height, wall_thickness,
+  floor_thickness?, ...)`** — 4 muros con esquinas ACUADAS una sola
+  vez (los laterales entre frente y fondo) + suelo opcional; cada pieza
+  clasificada y verificada; el contenedor es organizativo
+  (`include=false`).
+- **`create_grid(origin, cols, rows, col_spacing, row_spacing,
+  label_height?, ...)`** — retícula de ejes numerados 1..N y A..Z: un
+  DATUM clasificado `other` con `include=false` (sus líneas jamás suman
+  a los cómputos).
+- **`create_building_level(elevation, height?, name?, unit?)`** — capa
+  propia (`N1 (+3.00 m)`) + contenedor con la elevación como
+  METADATO: pasa `level=<name>` a las demás herramientas para agrupar
+  por planta sin transformaciones dobles.
+- **`create_array_pattern(entity_id, pattern?, count?|cols?+rows?,
+  col_spacing?, row_spacing?, dz?, name?, unit?)`** — patrón lineal o
+  en retícula (≤200 copias) que HEREDA la clasificación v1.7 del
+  original en cada copia.
+- **`create_opening(entity_id, opening_type, width, height, sill?,
+  offset?|centered?, unit?)`** — hueco de puerta/ventana por RESTA
+  booleana validada que atraviesa todo el canto: el muro resultante
+  HEREDA la clasificación del original, la respuesta certifica la
+  resta (`verified`: volumen antes−después == ancho×alto×grosor) y deja
+  un marcador plano clasificado `door`/`window` con `include=false`.
+  Una puerta exige `sill=0`.
+
+### Calidad (§9.3)
+
+Las auditorías son de SOLO LECTURA: toda respuesta certifica
+`model_modified=false`. Los recorridos deduplican por entityID (una
+definición compartida por instancias se audita UNA vez).
+
+- **`validate_model(include_hidden?)`** — síntesis integral: solidez,
+  aristas de frontera, duplicados, definiciones y materiales sin uso,
+  sin clasificar (con sugerencia de la heurística de nombre),
+  aristas diminutas. `valid=false` solo con severidad `error`; los
+  contenedores `include=false` (datum/marcadores) se reportan como
+  `info` — un marcador jamás invalida el modelo.
+- **`validate_solids(limit?, include_hidden?)`** — qué contenedores son
+  sólidos cerrados (manifold, volumen, aristas de frontera) y cuáles
+  no; los organizativos y vacíos se listan aparte. Mismo motor que
+  valida las booleanas desde v1.5.1.
+- **`find_open_edges(limit?, include_hidden?)`** — fugas de cáscara por
+  contexto (aristas usadas por una sola cara), con muestra de
+  segmentos; las caras sueltas de bocetos 2D se informan como contexto
+  informativo.
+- **`find_duplicate_geometry(limit?, include_hidden?)`** — huella,
+  volumen y caras idénticas: posible duplicado (NO implica error;
+  confirma antes de borrar).
+- **`find_unused_components()`** — definiciones sin instancias (pesan
+  en el archivo sin aportar geometría).
+- **`find_unassigned_materials()`** — materiales no aplicados a ninguna
+  entidad.
+- **`inspect_model_structure(depth?, limit?, include_hidden?)`** —
+  árbol de nodos con capa, clasificación, ocultamiento y profundidad.
+- **`analyze_model_complexity(include_hidden?)`** — recuentos por tipo,
+  profundidad máxima, aristas diminutas, caras degeneradas y explosión
+  de instancias (instancias × entidades internas) con recomendaciones.
+- **`preview_operation(operation, entity_ids?)`** — plan de reparación
+  SIN ejecutar: alcance (`steps`), `affected_count`, `reversible` y
+  `authorization_required`.
+- **`repair_model(operations|operation, entity_ids?, authorize?)`** —
+  SIN `authorize=true` devuelve el MISMO plan que `preview_operation`
+  sin tocar nada. Con autorización ejecuta `purge_unused_definitions`,
+  `purge_unused_materials`, `apply_classification_suggestions` (las
+  clases se aplican como `proposed`: nunca confirmadas en silencio) y
+  `delete_entities`, dentro de una ÚNICA operación deshacible (un
+  Ctrl+Z lo revierte todo) y con registro de auditoría `model.repair`.
+
+### Motor booleano híbrido (§9.2)
+
+- **`get_boolean_engine_status()`** — matriz de capacidades VIVA de
+  esta instalación (sondeo en tiempo de ejecución), restricciones del
+  nativo, invariantes del CSG propio y política híbrida. Disponible
+  para todo cliente autenticado.
+- `boolean_union` / `boolean_subtract` / `boolean_intersect` ganan el
+  parámetro **`engine`** (`auto` | `native` | `csg`, por defecto
+  `auto`): nativo si está disponible y ambos operandos son grupos,
+  CSG propio en el resto, fallback automático SIEMPRE reportado
+  (`engine_used`, `engine_note`, `warnings`). Mismas invariantes en
+  ambos caminos; ver [docs/MOTOR_BOOLEANO.md](MOTOR_BOOLEANO.md).
+
+> `find_unclassified_entities` ya existía desde v1.7 (familia
+> Mediciones) y es el complemento natural de estas auditorías.

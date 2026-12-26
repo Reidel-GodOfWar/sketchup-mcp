@@ -1,6 +1,19 @@
-# commands_booleans.rb — Comandos de operaciones booleanas (v1.3.0):
-# unión, resta e intersección entre sólidos, implementadas en Ruby puro
-# por solid_ops.rb (la Ruby API de SketchUp no expone los Solid Tools).
+# commands_booleans.rb — Operaciones booleanas (v1.3.0; MOTOR HÍBRIDO v1.9.0):
+# unión, resta e intersección entre sólidos. La Ruby API de SketchUp Pro
+# expone booleanas NATIVAS de Group desde SketchUp 8.0 (union/subtract/
+# intersect/trim/split/outer_shell; solo Pro, solo grupos); este plugin
+# añade además su motor CSG propio (solid_ops.rb), que funciona con grupos
+# E instancias en cualquier versión soportada.
+#
+# v1.9.0 — MOTOR HÍBRIDO: el parámetro `engine` elige el camino:
+#   • 'auto' (por defecto): nativo si la instalación lo expone Y ambos
+#     operandos son grupos; CSG en el resto,
+#   • 'native': exige el nativo (error claro si no es aplicable),
+#   • 'csg': motor propio siempre.
+# El resultado de AMBOS caminos pasa por las MISMAS invariantes (manifold
+# + volumen no degenerado) ANTES de tocar los operandos; si el nativo
+# falla, auto descarta su resultado y cae al CSG (la respuesta reporta el
+# camino usado en engine_used).
 #
 # Requisitos: ambas entidades deben ser grupos o componentes que SketchUp
 # reconozca como sólidos (cerrados). El resultado se crea como grupo nuevo
@@ -63,6 +76,128 @@ module SketchupMCP
       result_name = "#{BOOLEAN_OP_NAMES[op]} #{entity_name_safe(entity_a)} + " \
                     "#{entity_name_safe(entity_b)}" if result_name.empty?
 
+      engine = (args['engine'] || 'auto').to_s.downcase
+      unless %w[auto native csg].include?(engine)
+        raise ArgumentError,
+              "engine inválido: '#{args['engine']}' (usa 'auto', 'native' o 'csg')"
+      end
+      native_usable = engine != 'csg' &&
+                      SolidOps.native_booleans_available? &&
+                      entity_a.is_a?(Sketchup::Group) &&
+                      entity_b.is_a?(Sketchup::Group)
+      if engine == 'native' && !native_usable
+        reasons = []
+        unless SolidOps.native_booleans_available?
+          reasons << 'esta instalación de SketchUp no expone las booleanas ' \
+                    'nativas de Group'
+        end
+        unless entity_a.is_a?(Sketchup::Group) && entity_b.is_a?(Sketchup::Group)
+          reasons << 'ambos operandos deben ser GRUPOS (el nativo no acepta ' \
+                    'instancias de componente)'
+        end
+        raise ArgumentError,
+              "boolean_#{op} (engine=native) no es aplicable: " \
+              "#{reasons.join('; ')}. Usa engine=auto (el CSG propio hará el " \
+              'trabajo) o engine=csg'
+      end
+
+      # ----------------------------------------------------------------
+      # v1.9: camino NATIVO (Group#union/subtract/intersect, SU 8.0+ Pro).
+      # Mismas invariantes que el CSG antes de tocar un solo operando.
+      # ----------------------------------------------------------------
+      native_group = nil
+      native_fail = nil
+      if native_usable
+        begin
+          native_group = case op
+                         when :union then entity_a.union(entity_b)
+                         when :subtract then entity_a.subtract(entity_b)
+                         when :intersect then entity_a.intersect(entity_b)
+                         end
+          if native_group.nil?
+            native_fail = 'la operación nativa devolvió nil ' \
+                          '(operandos no manifold o sin solape)'
+          end
+        rescue StandardError => e
+          native_fail = "la operación nativa lanzó #{e.class}: #{e.message}"
+        end
+      end
+
+      if native_group
+        native_errors = []
+        nmanifold = false
+        nvolume = 0.0
+        nprepared = []
+        begin
+          nfaces = SolidOps.extract_faces(native_group, 'el resultado nativo')
+          ntol = [SolidOps.faces_diagonal(nfaces) * 1e-6, 1e-5].max
+          ntol = 1e-2 if ntol > 1e-2
+          nprepared = SolidOps.prepare_faces(nfaces)
+          SolidOps.normalize_orientation!(nprepared)
+          nmanifold = SolidOps.shell_closed?(nprepared, ntol)
+          nvolume = SolidOps.shell_volume(nprepared)
+          native_errors << 'el resultado no es un sólido cerrado (manifold)' unless nmanifold
+          if nvolume.abs <= 1e-9 && op != :intersect
+            native_errors << 'volumen del resultado nulo o casi nulo ' \
+                             '(geometría degenerada)'
+          end
+        rescue StandardError => e
+          native_errors << "no se pudo verificar el resultado nativo " \
+                           "(#{e.class}: #{e.message})"
+        end
+        if native_errors.empty?
+          native_group.name = result_name
+          erased = false
+          if !keep_originals
+            [entity_a, entity_b].each do |e|
+              begin
+                e.erase!
+              rescue StandardError
+                nil
+              end
+            end
+            erased = true
+          end
+          return {
+            operation: op.to_s,
+            result: entity_ref(native_group),
+            result_name: native_group.name,
+            engine_used: 'native',
+            engine_note: 'booleanas nativas de Group (SketchUp Pro), ' \
+                         'validadas con las mismas invariantes que el CSG',
+            manifold: nmanifold,
+            volume: nvolume.round(6),
+            faces: nprepared.length,
+            kept_from_a: nil,
+            kept_from_b: nil,
+            faces_merged: nil,
+            merge_reverted: false,
+            originals_erased: erased,
+            validated: true,
+            validation_errors: [],
+            originals_preserved: keep_originals,
+            warnings: []
+          }
+        elsif engine == 'native'
+          begin
+            native_group.erase!
+          rescue StandardError
+            nil
+          end
+          raise ArgumentError,
+                "boolean_#{op} (engine=native): #{native_errors.join('; ')}. " \
+                'Los operandos NO se han tocado; usa engine=auto para dejar ' \
+                'que el CSG propio calcule el resultado'
+        else
+          begin
+            native_group.erase!
+          rescue StandardError
+            nil
+          end
+          native_fail = native_errors.join('; ')
+        end
+      end
+
       # 1. Extraer las caras de ambos sólidos (coords de mundo)
       faces_a = SolidOps.extract_faces(entity_a, "'#{entity_name_safe(entity_a)}' (entity_a)")
       faces_b = SolidOps.extract_faces(entity_b, "'#{entity_name_safe(entity_b)}' (entity_b)")
@@ -83,6 +218,8 @@ module SketchupMCP
           kept_from_a: 0,
           kept_from_b: 0,
           faces_merged: 0,
+          engine_used: 'csg',
+          engine_note: native_fail ? "fallback desde el nativo (#{native_fail})" : nil,
           originals_kept: keep_originals,
           validated: false,
           validation_errors: ['la operación no produce geometría'],
@@ -142,11 +279,19 @@ module SketchupMCP
       warnings = res[:warnings] + rebuild_warnings
       warnings += ['validación desactivada por el cliente ' \
                    "(strict_validation=false): #{validation_errors.join('; ')}"] if !validated && !strict
+      # v1.9: si el nativo se intentó y falló, el CSG lo sustituye y se
+      # reporta (nada se oculta al cliente)
+      if native_fail
+        warnings << "el motor nativo falló (#{native_fail}); el resultado " \
+                   'lo ha calculado el CSG propio'
+      end
 
       {
         operation: op.to_s,
         result: entity_ref(group),
         result_name: group.name,
+        engine_used: 'csg',
+        engine_note: native_fail ? 'fallback desde el nativo' : nil,
         manifold: res[:manifold],
         volume: res[:volume].round(6),
         faces: created.length,

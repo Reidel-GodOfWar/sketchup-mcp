@@ -119,6 +119,7 @@ Responsabilidades:
 - Validación de esquemas en la frontera del cliente y conversión/normalización de unidades (`core.py`).
 - Comunicación con el bridge (`bridge.py`: TCP/HTTP/HTTPS, heartbeat, cancelación).
 - Motor declarativo de reglas de cantidades (v1.8.0: qto_engine.py + qto_profiles.py + qto_export.py + tools_qto.py), perfiles, agregación y exportación. Nunca eval/exec (ADR-006, Aceptada).
+- Arquitectura y calidad (v1.9.0: tools_architectural.py + tools_audit.py): contratos verificados, clasificación v1.7 heredada, motor booleano híbrido (engine auto/native/csg) y auditorías de solo lectura.
 
 Reglas:
 

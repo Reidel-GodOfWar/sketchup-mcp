@@ -23,7 +23,7 @@ Ctrl+Z y con **cancelación cooperativa** de las operaciones largas.
     Plugin Ruby dentro de SketchUp (sketchup_mcp.rb + server.rb + http_server.rb)
         ↕  SketchUp Ruby API (hilo principal)
 
-- **90 herramientas MCP** sobre **87 comandos Ruby**.
+- **133 herramientas MCP** sobre **122 comandos Ruby**.
 - Conversión de unidades integrada (`in`, `ft`, `mm`, `cm`, `m`).
 - Notificaciones de progreso por paso en `run_batch`.
 - Heartbeat con reconexión automática si SketchUp se cierra.

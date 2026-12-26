@@ -33,6 +33,11 @@ jobs:
         run: |
           ruby tests/test_solid_ops.rb
           ruby tests/test_solid_ops_v14.rb
+          ruby tests/test_solid_ops_v19.rb
+
+      - name: "Tests v1.9 (motor híbrido, arquitectura y auditoría)"
+        run: |
+          ruby tests/test_commands_v19.rb
 
       - name: Tests v1.5 (panel, cancelación, certificado TLS)
         run: |

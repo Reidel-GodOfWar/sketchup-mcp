@@ -603,10 +603,42 @@ module SketchupMCP
         'delete_entity' => ['geometry.delete', :high],
         'erase_entities' => ['geometry.delete', :high],
 
-        # Booleanas (destructivas para operandos; validadas en v1.5.1)
+        # Booleanas (destructivas para operandos; validadas en v1.5.1;
+        # motor híbrido nativo/CSG con invariantes comunes desde v1.9)
         'boolean_union' => ['geometry.boolean', :high],
         'boolean_subtract' => ['geometry.boolean', :high],
         'boolean_intersect' => ['geometry.boolean', :high],
+
+        # Herramientas arquitectónicas (v1.9.0): sólidos clasificados con
+        # metadatos v1.7 (grupos con nombre, unidades ya convertidas).
+        'create_wall' => ['geometry.create', :medium],
+        'create_floor' => ['geometry.create', :medium],
+        'create_slab' => ['geometry.create', :medium],
+        'create_roof' => ['geometry.create', :medium],
+        'create_beam' => ['geometry.create', :medium],
+        'create_column' => ['geometry.create', :medium],
+        'create_staircase' => ['geometry.create', :medium],
+        'create_room' => ['geometry.create', :medium],
+        'create_grid' => ['geometry.create', :medium],
+        'create_building_level' => ['geometry.create', :medium],
+        'create_array_pattern' => ['geometry.create', :medium],
+        # una abertura consume el muro (resta booleana validada)
+        'create_opening' => ['geometry.boolean', :high],
+
+        # Auditoría y calidad (v1.9.0): solo lectura, todos los perfiles
+        'validate_model' => ['entity.read', :low],
+        'validate_solids' => ['entity.read', :low],
+        'find_open_edges' => ['entity.read', :low],
+        'find_duplicate_geometry' => ['entity.read', :low],
+        'find_unused_components' => ['entity.read', :low],
+        'find_unassigned_materials' => ['entity.read', :low],
+        'inspect_model_structure' => ['entity.read', :low],
+        'analyze_model_complexity' => ['entity.read', :low],
+        'preview_operation' => ['entity.read', :low],
+
+        # Reparación (v1.9.0): modifica el modelo tras autorización
+        # explícita (authorize=true); incluye borrados.
+        'repair_model' => ['geometry.delete', :high],
 
         # Organización de escena
         'add_layer' => ['scene.manage', :medium],
@@ -640,7 +672,11 @@ module SketchupMCP
         # Seguridad (solo admin)
         'get_audit_log' => ['security.manage', :low],
         'export_audit_log' => ['security.manage', :low],
-        'write_report_file' => ['files.export', :medium]
+        'write_report_file' => ['files.export', :medium],
+
+        # Estado del motor booleano (v1.9.0): metadato de diagnóstico,
+        # disponible para todo cliente autenticado (como get_server_status)
+        'get_boolean_engine_status' => nil
       }.freeze
 
       # Devuelve [permiso, riesgo] o nil si el comando no está en la tabla.

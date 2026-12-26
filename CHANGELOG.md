@@ -4,6 +4,138 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.9.0] — 2026-12-26
+
+Advanced Modeling & Quality (ROADMAP Fase 4): modelado arquitectónico con
+contratos verificados, motor booleano HÍBRIDO (nativo de Group cuando la
+instalación lo expone + CSG propio con fallback reportado) y auditoría y
+reparación del modelo con autorización explícita. Veintitrés herramientas
+MCP nuevas (133 en total), 23 comandos Ruby nuevos (122) y un corpus de
+regresión booleana de 12 casos.
+
+### Añadido
+
+- **Doce herramientas arquitectónicas** (`tools_architectural.py` +
+  `commands_architectural.rb`, ROADMAP §9.1): `create_wall` ·
+  `create_floor` · `create_roof` · `create_opening` · `create_staircase` ·
+  `create_beam` · `create_column` · `create_slab` · `create_room` ·
+  `create_grid` · `create_building_level` · `create_array_pattern`.
+  Contrato común: unidades explícitas (convierte el servidor), cada pieza
+  en su propio grupo con metadatos de clasificación v1.7 (`source:
+  tool:<nombre>`, `review_state: confirmed`) que la cadena de mediciones
+  y cantidades reconoce SIN pasos extra, y resultado VERIFICABLE
+  (manifold + volumen por teorema de la divergencia + bounding box).
+
+- **Verificaciones de volumen certificadas**: muro 5×3×0,15 m → 2,25 m³
+  (corpus §11.5); columna circular como prisma regular de N lados
+  (volumen analítico N/2·r²·sen(2π/N)·h); cubierta a dos aguas como
+  prisma (w+2a)(d+2a)·rise/2; escalera como UN PRISMA de sección
+  escalonada con `expected_volume` == medido (las cajas apiladas
+  dejaban aristas de T-junction no manifold); habitación con esquinas
+  ACUADAS una sola vez (muros laterales entre frente y fondo) y cada
+  pieza verificada por separado; retícula de ejes como DATUM
+  (`include=false`: sus líneas no suman a los cómputos); nivel de
+  edificio con la elevación como METADATO (capa `N1 (+3.00 m)`, nunca
+  desplazamiento); patrones de copias (≤200) que heredan la
+  clasificación del original.
+
+- **`create_opening` con resta booleana verificada**: el hueco atraviesa
+  todo el canto, la respuesta certifica la resta (`verified`: volumen
+  antes−después == ancho×alto×grosor), deja un marcador plano clasificado
+  `door`/`window` (hereda nivel, `include=false`) y el muro resultante
+  HEREDA la clasificación v1.7 del original con todos sus metadatos
+  (disciplina/planta/zona/sistema). Una puerta exige antepecho 0.
+
+- **Motor booleano HÍBRIDO** (§9.2, `commands_booleans.rb` +
+  `docs/MOTOR_BOOLEANO.md`): el parámetro `engine` de
+  `boolean_union/subtract/intersect` elige `'auto'` (nativo si la
+  instalación lo expone Y ambos operandos son grupos; fallback CSG
+  reportado si el resultado nativo no supera las invariantes), `'native'`
+  (exige el nativo con error claro si no aplica) o `'csg'`. El sondeo
+  `SolidOps.native_booleans_available?` es en TIEMPO DE EJECUCIÓN sobre
+  la clase cargada (nunca por número de versión): SketchUp Pro 8.0+
+  expone `Group#union/subtract/intersect/trim/split/outer_shell`.
+  AMBOS caminos validan el resultado con las MISMAS invariantes
+  (manifold + volumen no degenerado) ANTES de tocar los operandos; la
+  respuesta reporta el camino (`engine_used`) y todo fallback
+  (`engine_note` + warning). `get_boolean_engine_status` expone la
+  matriz de capacidades viva de la instalación.
+
+- **Once herramientas de auditoría y reparación** (`tools_audit.py` +
+  `commands_audit.rb`, §9.3): `validate_model` (síntesis con issues por
+  severidad) · `validate_solids` · `find_open_edges` ·
+  `find_duplicate_geometry` · `find_unused_components` ·
+  `find_unassigned_materials` · `inspect_model_structure` ·
+  `analyze_model_complexity` · `preview_operation` · `repair_model` ·
+  `get_boolean_engine_status`. Las auditorías son de SOLO LECTURA
+  (toda respuesta certifica `model_modified=false`); `repair_model` SIN
+  `authorize=true` devuelve exactamente el plan de `preview_operation`
+  (alcance, afectados, reversibilidad) sin tocar nada, y con
+  autorización ejecuta purgas, clasificación sugerida (`proposed`,
+  nunca confirmada en silencio) y borrados dentro de una ÚNICA
+  operación deshacible, con registro de auditoría `model.repair`.
+  `validate_model` no invalida el modelo por contenedores
+  `include=false` (datum/marcadores planos: severidad `info`).
+
+- **Pruebas (§11.4)**: `tests/test_solid_ops_v19.rb` — corpus de
+  regresión del motor híbrido, 12 casos con modos de fallo simulados
+  (nativo→nil/raise/degenerado, matriz viva, intactos los operandos);
+  `tests/test_commands_v19.rb` — 26 tests de contratos arquitectónicos
+  (volúmenes analíticos, herencias, límites, negativos) y de auditoría
+  (solo lectura, plan==sin autorizar, reparación efectiva y
+  deshacible); `tests/test_e2e_v19.py` — 12 tests E2E del ciclo MCP
+  completo sobre el mock (cadena v1.7 incluida: las piezas entran en
+  `get_model_measurements` sin pasos extra). El mock define las
+  booleanas nativas de Group de forma OPT-IN (`--native-booleans` +
+  `--native-fail nil|raise|degenerate`) con las diferencias frente a
+  SketchUp real documentadas.
+
+### Corregido
+
+- **`repair_model` y `set_material` lanzaban `LocalJumpError` en
+  producción**: un `return` dentro de un handler (despachado con
+  `handler.call` desde server.rb) retorna del bloque, no del comando.
+  Reestructurados con condicional (mismo contrato). Lo destapó el test
+  Ruby de `repair_model`.
+
+- **`create_column` circular construía caras laterales anidadas**
+  (anillos dentro de un `map`): `Geom::Point3d.new` recibía Arrays y la
+  columna circular fallaba siempre. Cada lateral es ahora un elemento
+  independiente de la cáscara, con apareamiento de aristas dirigidas
+  correcto (base en orden, tapa invertida, lateral `[Bj, Bi, Ti, Tj]`).
+
+- **`create_staircase` producía shells no manifold**: las cajas
+  apiladas de los peldaños comparten caras parcialmente coincidentes
+  (T-junctions) que ni SketchUp ni el validador dividen. Reescrita como
+  UN PRISMA de sección escalonada: mismo volumen
+  (run·w·riser·Σi), cáscara cerrada.
+
+- **Referencias de entidad con claves de símbolo**: `find_entity`
+  esperaba claves de cadena (protocolo JSON) pero las llamadas
+  INTERNAS del plugin usan `entity_ref` (símbolos): `create_opening`
+  fallaba siempre al resolver su propio resultado booleano. Ahora
+  `find_entity` normaliza ambas y además resuelve grupos por NOMBRE
+  cuando el `id` no resuelve.
+
+- **Una referencia que no resuelve devolvía nil en silencio**
+  (`find_entity_by_any` con Hash inexistente): los fallos aparecían
+  aguas abajo con mensajes confusos. Ahora lanza `ArgumentError` con
+  pista accionable (¿se borró o reemplazó por una booleana?).
+
+- **`validate_model` se saltaba el aviso de sin-clasificar en
+  contenedores vacíos u organizativos** (el `next` del análisis de
+  solidez lo excluía): ahora la comprobación aplica a TODOS los
+  contenedores, y la severidad de solidez/aristas distingue
+  `include=false` (datum/marcador: `info`) de un sólido a medio
+  modelar (`error`).
+
+- **`audit_used_material_names` usaba la API cruda** (Material|String):
+  ahora reutiliza los adaptadores v1.7 (`Api.material_name`), que
+  aceptan Material (API real) y nombre plano.
+
+- **Tests**: eliminado el bloque duplicado (constante + `wall_faces`)
+  en `tests/test_e2e_v18.py`.
+
 ## [1.8.0] — 2026-12-26
 
 Quantity Takeoff (ROADMAP Fase 3, ADR-006): cantidades constructivas a

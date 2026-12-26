@@ -166,14 +166,18 @@ module SketchupMCP
       require_args(args, 'entity_id', 'material')
       entity = find_entity_by_any(args['entity_id'])
       model = Sketchup.active_model
+      # v1.9 (corrección): este handler se despacha con handler.call y un
+      # `return` dentro de un bloque lanza LocalJumpError en producción;
+      # reestructurado con condicional (mismo contrato).
       if args['material'].nil? || args['material'].to_s.empty?
         entity.material = nil
-        return { entity: entity_ref(entity), material: nil }
+        { entity: entity_ref(entity), material: nil }
+      else
+        mat = model.materials.find { |m| m.name == args['material'] }
+        raise ArgumentError, "No se encontró el material '#{args['material']}' #{materials_hint(model)}" if mat.nil?
+        entity.material = mat
+        { entity: entity_ref(entity), material: mat.name }
       end
-      mat = model.materials.find { |m| m.name == args['material'] }
-      raise ArgumentError, "No se encontró el material '#{args['material']}' #{materials_hint(model)}" if mat.nil?
-      entity.material = mat
-      { entity: entity_ref(entity), material: mat.name }
     end
 
     def parse_color(value)

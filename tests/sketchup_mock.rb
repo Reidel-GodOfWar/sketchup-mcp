@@ -491,6 +491,75 @@ class MockGroup < MockEntity
     @model.log_event(:to_component, name: defn.name)
     defn
   end
+
+  # ------------------------------------------------------------------
+  # v1.9 (motor híbrido §9.2): booleanas "nativas" OPT-IN para tests.
+  #
+  # SketchUp Pro real expone Group#union/subtract/intersect/trim/split/
+  # outer_shell desde SU 8.0; el mock NO las define por defecto para que
+  # el plugin ejercicio su camino CSG (como una instalación Make/versión
+  # sin API nativa). Con --native-booleans se definen y el camino NATIVO
+  # del motor híbrido queda cubierto.
+  #
+  # DIFERENCIAS DOCUMENTADAS frente a SketchUp real:
+  #   • el resultado lo calcula el CSG del PROPIO plugin (SolidOps), no
+  #     el motor de Trimble: el mock simula un nativo "ideal", lo que se
+  #     prueba es la fiabilidad del CAMINO (selección de motor,
+  #     invariantes comunes, borrado de operandos, fallback a CSG) y no
+  #     la geometría del motor nativo,
+  #   • --native-fail nil|raise|degenerate fuerza los modos de fallo
+  #     (devolver nil / lanzar / resultado degenerado) para el corpus de
+  #     regresión del fallback,
+  #   • trim/split/outer_shell existen para que la matriz de
+  #     capacidades (get_boolean_engine_status) los reporte, con
+  #     implementaciones aproximadas (el plugin no las usa).
+  # ------------------------------------------------------------------
+  def self.enable_native_booleans!(fail_mode = nil)
+    $mock_native_fail_mode = fail_mode
+    return if @native_enabled
+    %i[union subtract intersect trim split outer_shell].each do |op|
+      define_method(op) { |other = nil| MockNativeBoolean.run(self, other, op) }
+    end
+    @native_enabled = true
+  end
+end
+
+module MockNativeBoolean
+  OP_MAP = { union: :union, subtract: :subtract, intersect: :intersect,
+             trim: :subtract, outer_shell: :union }.freeze
+
+  module_function
+
+  # Simula la llamada nativa sobre un grupo. El motor nativo real crea
+  # un grupo NUEVO y NO toca los operandos (el plugin los borra tras
+  # validar); el mock respeta ese contrato.
+  def run(a, other, op)
+    mode = (defined?($mock_native_fail_mode) ? $mock_native_fail_mode : nil)
+    mode = ENV['SKETCHUP_MOCK_NATIVE_FAIL'] if mode.nil?
+    case mode.to_s
+    when 'nil'
+      return nil
+    when 'raise'
+      raise ArgumentError, 'fallo simulado del motor nativo (mock)'
+    when 'degenerate'
+      # grupo no manifold y sin volumen: la validación común lo rechaza
+      g = Sketchup.active_model.entities.add_group
+      g.entities.add_face([Geom::Point3d.new(0, 0, 0),
+                           Geom::Point3d.new(1, 0, 0),
+                           Geom::Point3d.new(0, 1, 0)])
+      return g
+    end
+    return nil unless other.is_a?(MockGroup)
+    real_op = OP_MAP.fetch(op, :union)
+    return [a, other] if op == :split # aproximado (el plugin no lo usa)
+    faces_a = SketchupMCP::SolidOps.extract_faces(a, 'mock nativo')
+    faces_b = SketchupMCP::SolidOps.extract_faces(other, 'mock nativo')
+    res = SketchupMCP::SolidOps.boolean(faces_a, faces_b, real_op, merge: true)
+    return nil if res[:empty]
+    g = Sketchup.active_model.entities.add_group
+    SketchupMCP::SolidOps.rebuild_faces(res[:faces], g.entities)
+    g
+  end
 end
 
 class MockComponentDefinition
@@ -561,6 +630,14 @@ class MockMaterials
   def find
     @list.each { |m| return m if yield(m) }
     nil
+  end
+  # v1.9 (repair_model): la API real expone Materials#remove (SU 2019.2+);
+  # devuelve el material quitado o nil si no existe. DIFERENCIA frente a
+  # SketchUp real: el mock no comprueba si el material está en uso.
+  def remove(name_or_material)
+    name = name_or_material.respond_to?(:name) ? name_or_material.name : name_or_material.to_s
+    m = @list.find { |mm| mm.name == name }
+    m ? @list.delete(m) : nil
   end
 end
 
@@ -714,6 +791,20 @@ class MockModel
       d = MockComponentDefinition.new(model, File.basename(path.to_s, '.skp'))
       self << d
       d
+    end
+    # v1.9 (repair_model purge_unused_definitions): la API real expone
+    # DefinitionList#remove y #purge_unused. DIFERENCIA frente a SketchUp
+    # real: el mock purga por contador de instancias del propio mock
+    # (count==0), de modo que las definiciones creadas perezosamente por
+    # los grupos VIVOS también se purgan (la API real las conserva);
+    # los tests de reparación documentan y toleran esa diferencia.
+    @definitions_list.define_singleton_method(:remove) do |d|
+      d.nil? ? nil : delete(d)
+    end
+    @definitions_list.define_singleton_method(:purge_unused) do
+      keep, purged = partition { |d| d.count > 0 }
+      replace(keep)
+      purged.length
     end
   end
 
@@ -992,6 +1083,17 @@ if (idx = ARGV.index('--http-client')) && ARGV[idx + 1]
 end
 if flags.include?('--ruby-exec')
   $defaults[['sketchup_mcp', 'ruby_execute_enabled']] = true
+end
+# v1.9 (motor híbrido §9.2): --native-booleans define las booleanas de
+# Group en el mock (camino nativo del plugin); --native-fail nil|raise|
+# degenerate simula los modos de fallo del nativo para el corpus de
+# regresión del fallback.
+if flags.include?('--native-booleans')
+  if (idx = ARGV.index('--native-fail')) && ARGV[idx + 1]
+    MockGroup.enable_native_booleans!(ARGV[idx + 1])
+  else
+    MockGroup.enable_native_booleans!
+  end
 end
 
 require File.join(this_dir, '..', 'plugin', 'sketchup_mcp.rb')
