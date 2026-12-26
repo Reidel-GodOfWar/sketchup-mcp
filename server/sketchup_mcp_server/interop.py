@@ -8,24 +8,31 @@ antes de validarla».
 Este módulo separa tajantemente tres niveles:
 
 1. **PROBADO** (capacidad comprobada): exportaciones con tests
-   (CSV/JSON/XLSX de informes; JSON/Markdown/CSV de revisiones) y el
+   (CSV/JSON/XLSX de informes; JSON/Markdown/CSV de revisiones), el
    diccionario de datos de clasificación que aquí se define como
-   ESQUEMA ABIERTO (JSON autocontenido, sin dependencias).
+   ESQUEMA ABIERTO (JSON autocontenido, sin dependencias) y, desde la
+   validación §5 (docs/INTEROPERABILIDAD.md), el MAPEO clase→entidad
+   IFC4 verificado a nivel de esquema con el lector independiente
+   IfcOpenShell (``MAPPING_VALIDATION``).
 2. **DEPENDIENTE DE SKETCHUP**: export_model delega en el exportador
    de SketchUp (.ifc entre otros, Solo SketchUp Pro): capacidad de la
    INSTALACIÓN, verificable con cada versión, no de este proyecto.
-3. **INVESTIGACIÓN** (candidaturas IFC): el mapeo clase→entidad IFC de
-   la tabla siguiente es una CANDIDATURA documentada y etiquetada
-   ``unvalidated`` en cada registro; NADA aquí promete roundtrip BIM.
-   Los códigos Uniclass/OmniClass NO se incluyen: inventarlos violaría
-   la regla de no inventar datos; se documenta cómo incorporarlos con
-   las tablas oficiales (docs/INTEROPERABILIDAD.md).
+   El paso 2 del plan §5 (exportar .ifc desde SketchUp Pro real)
+   sigue pendiente de una instalación real.
+3. **PENDIENTE POR LICENCIA**: los códigos Uniclass/OmniClass NO se
+   publican: sus tablas oficiales están licenciadas de forma que
+   impide redistribuir tablas derivadas (Uniclass 2015: CC BY-ND 4.0;
+   OmniClass: copyright de CSI, se solicita por correo). Fuentes y
+   detalle en docs/INTEROPERABILIDAD.md §2.
 
-La candidatura IFC usa entidades REALES de IFC4 (IfcWall, IfcSlab,
-IfcDoor...); lo que no está validado es que el flujo completo
-(clasificación → exportación → lectura por un tercero) conserve la
-semántica. Esa validación exige un modelo de referencia y un lector
-IFC externo: queda registrada como trabajo futuro.
+La validación del mapeo IFC ejecutada (2026-12-26, §5 pasos 1, 3 y 4,
+paso 2 adaptado a generador IfcOpenShell) demuestra: matriz de
+entidades 13/13 (incluidos PredefinedType FLOOR/CEILING), NetVolume
+re-leído igual al volumen certificado por divergencia (1e-9),
+agregación IfcBuildingStorey frente a ``by_level`` y conservación de
+los property sets de procedencia §8.1; el archivo pasa el validador de
+reglas EXPRESS de IfcOpenShell contra IFC4. NO promete roundtrip BIM
+ni valida el exportador de SketchUp Pro.
 """
 
 from __future__ import annotations
@@ -35,7 +42,40 @@ from typing import Any
 from .qto_engine import canonical_hash
 
 SCHEMA = "sketchup_mcp_classification/1.0"
-CANDIDATE_STATUS = "unvalidated"
+# Estado del mapeo clase→entidad IFC4 tras ejecutar el plan §5
+# (docs/INTEROPERABILIDAD.md): validado a NIVEL DE ESQUEMA con lector
+# independiente. El flujo SketchUp Pro (paso 2) sigue sin validar.
+CANDIDATE_STATUS = "schema_validated"
+
+# Evidencia de la validación §5 ejecutada (2026-12-26): el informe
+# completo y el archivo IFC4 de referencia están versionados en el
+# repositorio y la suite lo reproduce (tests/test_ifc_validation.py).
+MAPPING_VALIDATION: dict[str, Any] = {
+    "status": "validated",
+    "level": "schema",
+    "executed": "2026-12-26",
+    "plan": "docs/INTEROPERABILIDAD.md §5 (pasos 1, 3 y 4; paso 2 "
+            "adaptado: sin SketchUp Pro en el entorno de pruebas, el "
+            "IFC4 lo genera IfcOpenShell desde el snapshot)",
+    "reader_writer": "IfcOpenShell 0.9.0.post1 (open-source, IFC4)",
+    "corpus": "13 clases v1.7, 20 entidades, volúmenes certificados "
+              "por el teorema de la divergencia (motor v1.7/v1.9)",
+    "checks_passed": [
+        "matriz de entidades 13/13 con Classification conservada en "
+        "PSet propio",
+        "PredefinedType reales verificados (IfcSlab=FLOOR, "
+        "IfcCovering=CEILING)",
+        "NetVolume re-leído == volumen certificado (tolerancia 1e-9)",
+        "agregación IfcBuildingStorey == metadato level v1.7",
+        "property sets de procedencia §8.1 conservados",
+        "reglas EXPRESS IFC4 del validador de IfcOpenShell: 0 errores",
+    ],
+    "evidence": "tests/fixtures/ifc_validation/reference_corpus.ifc "
+                "(SHA-256 en validation_report.json) + "
+                "tests/test_ifc_validation.py",
+    "sketchup_pro_export_tested": False,
+    "bim_promise": False,
+}
 
 # ----------------------------------------------------------------------
 # Vocabulario v1.7 (espejo del contrato Ruby: measurements.rb
@@ -161,19 +201,28 @@ def classification_schema(
             "counts": observed or {},
         },
         "ifc_research": {
-            "status": "research",
+            "status": "schema_validated",
             "validated": False,
             "roundtrip_tested": False,
-            "notes": "La candidatura clase→entidad IFC4 no se ha "
-                     "validado con exportadores ni lectores IFC "
-                     "reales; no presume roundtrip BIM. Detalle y plan "
-                     "de validación en docs/INTEROPERABILIDAD.md.",
+            "candidate_status": CANDIDATE_STATUS,
+            "mapping_validation": dict(MAPPING_VALIDATION),
+            "notes": "El mapeo está validado a nivel de esquema IFC4 "
+                     "con lector independiente (plan §5 pasos 1, 3 y "
+                     "4; ver MAPPING_VALIDATION y "
+                     "docs/INTEROPERABILIDAD.md §5.1). El flujo real "
+                     "SketchUp Pro (paso 2) y el roundtrip siguen "
+                     "SIN validar: nada aquí promete compatibilidad "
+                     "BIM.",
         },
         "standards_alignment": {
-            "uniclass": "pendiente: requiere las tablas oficiales "
-                        "Uniclass 2015 (no se inventan códigos)",
-            "omniclass": "pendiente: requiere las tablas oficiales "
-                         "OmniClass (no se inventan códigos)",
+            "uniclass": "pendiente: tablas oficiales Uniclass 2015 "
+                        "licenciadas CC BY-ND 4.0 (NBS): prohibida la "
+                        "redistribución de tablas DERIVADAS como un "
+                        "mapeo versiónado (docs/INTEROPERABILIDAD.md §2)",
+            "omniclass": "pendiente: OmniClass es copyright de CSI y "
+                         "se solicita por correo; sin licencia de "
+                         "redistribución de derivados (docs/"
+                         "INTEROPERABILIDAD.md §2)",
         },
     }
     schema["content_hash"] = canonical_hash(
@@ -199,6 +248,12 @@ def interop_status() -> dict[str, Any]:
                                       "(export_classification_schema)",
             "documentation": "Markdown estructurado "
                             "(generate_project_documentation)",
+            "ifc_mapping_validation": "mapeo clase→IFC4 validado a "
+                                        "nivel de esquema con lector "
+                                        "independiente "
+                                        "(validate_ifc_mapping, plan "
+                                        "§5; alcance en "
+                                        "docs/INTEROPERABILIDAD.md)",
             "determinism": "hashes canónicos: mismo contenido → "
                            "mismos bytes (§8.6/§10)",
         },
@@ -214,29 +269,46 @@ def interop_status() -> dict[str, Any]:
         },
         "research": {
             "ifc": {
-                "status": "research",
+                "status": "schema_validated",
                 "entity_candidates": {
                     entry["class"]: entry["ifc_candidate"]
                     for entry in CLASSIFICATION_VOCABULARY
                 },
                 "candidate_status": CANDIDATE_STATUS,
+                "mapping_validation": dict(MAPPING_VALIDATION),
                 "validated": False,
-                "next_step": "modelo de referencia + lector IFC "
-                             "independiente + comparación de "
-                             "propiedades (docs/INTEROPERABILIDAD.md)",
+                "roundtrip_tested": False,
+                "sketchup_pro_export_tested": False,
+                "next_step": "ejecutar el paso 2 de §5 en una "
+                             "instalación real de SketchUp Pro y "
+                             "comparar su exportación .ifc con la "
+                             "referencia validada "
+                             "(docs/INTEROPERABILIDAD.md)",
             },
             "bim_classification": {
                 "status": "pending_official_tables",
-                "note": "Uniclass 2015/OmniClass requieren sus tablas "
-                        "oficiales; este proyecto no publica códigos "
-                        "no verificados.",
+                "uniclass": "tablas oficiales licenciadas CC BY-ND 4.0 "
+                            "(NBS): la licencia prohíbe redistribuir "
+                            "tablas DERIVADAS; este proyecto no publica "
+                            "códigos sin permiso",
+                "omniclass": "OmniClass es copyright de CSI (se "
+                              "solicita a omniclass@csinet.org); sin "
+                              "licencia de redistribución de derivados",
+                "checked": "2026-12-26 (fuentes en "
+                           "docs/INTEROPERABILIDAD.md §2)",
             },
         },
         "explicit_non_promises": [
-            "No se promete compatibilidad BIM: la semántica exportada "
-            "a IFC no está validada contra ningún lector externo.",
-            "No se promete importación IFC ni roundtrip.",
-            "Los códigos de clasificación estándar no se publican sin "
-            "las tablas oficiales correspondientes.",
+            "No se promete compatibilidad BIM por la vía de SketchUp "
+            "Pro: el exportador IFC de SketchUp Pro (paso 2 del plan §5) "
+            "no se ha probado; la validación existente es el mapeo a "
+            "nivel de esquema IFC4 con lector independiente "
+            "(docs/INTEROPERABILIDAD.md §5.1).",
+            "No se promete importación IFC ni roundtrip de ida y vuelta.",
+            "No se promete que SketchUp Free exporte IFC: depende de la "
+            "edición instalada (Pro).",
+            "Los códigos de clasificación estándar (Uniclass/OmniClass) "
+            "no se publican sin las tablas oficiales correspondientes y "
+            "la licencia que permita redistribuirlas o derivarlas.",
         ],
     }

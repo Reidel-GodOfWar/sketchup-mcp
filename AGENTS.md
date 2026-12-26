@@ -405,10 +405,15 @@ siguientes: §12+ conserva sus números citados por otras guías.)
 
 9. El asistente ENSAMBLA, no calcula: lo que falta se declara «No
    disponible» con la herramienta que lo consigue; jamás se rellena.
-10. La candidatura IFC viaja SIEMPRE etiquetada `unvalidated`; ningún
-    texto del proyecto promete compatibilidad BIM, roundtrip ni
-    códigos Uniclass/OmniClass sin tablas oficiales
-    (docs/INTEROPERABILIDAD.md).
+10. El mapeo IFC viaja SIEMPRE con su estado de validación EXPLÍCITO y
+    con alcance: `schema_validated` desde la ejecución del plan §5
+    (docs/INTEROPERABILIDAD.md; validado a nivel de esquema IFC4 con
+    el lector independiente IfcOpenShell, evidencia reproducible en
+    tests/fixtures/ifc_validation/); el flujo SketchUp Pro (paso 2) y
+    el roundtrip siguen SIN validar. Ningún texto del proyecto
+    promete compatibilidad BIM, roundtrip ni códigos
+    Uniclass/OmniClass sin las tablas oficiales y la licencia que
+    permita redistribuirlos o derivarlos.
 11. El panel de administración es de SOLO LECTURA y sin secretos: el
     payload se depura con el mismo criterio que `Audit#scrub`.
 

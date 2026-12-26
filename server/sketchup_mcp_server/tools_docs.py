@@ -1,6 +1,6 @@
 """tools_docs.py — Documentación de proyecto e interoperabilidad (v1.10.0).
 
-Tres herramientas (ROADMAP §10):
+Cuatro herramientas (ROADMAP §10):
 
 - ``generate_project_documentation``: el ASISTENTE. Recopila del
   modelo y de los registros de la sesión (mediciones, partidas,
@@ -8,21 +8,26 @@ Tres herramientas (ROADMAP §10):
   reproducible. Recopilar es fallar con mensajes claros: una fuente
   ausente no aborta el documento, se declara (nada se inventa).
 - ``export_classification_schema``: diccionario de datos ABIERTO de la
-  clasificación v1.7 (interop.py) con las candidaturas IFC
-  etiquetadas como investigación no validada.
+  clasificación v1.7 (interop.py) con el estado de validación IFC
+  explícito por clase (schema_validated a nivel de esquema).
 - ``get_interop_status``: qué es PROBADO, qué depende de la
   instalación de SketchUp y qué es INVESTIGACIÓN (sin promesas BIM).
+- ``validate_ifc_mapping``: ejecuta el plan §5 de
+  docs/INTEROPERABILIDAD.md sobre el modelo VIVO (snapshot → IFC4 por
+  IfcOpenShell → lectura independiente → informe con desvíos).
 """
 
 from __future__ import annotations
 
+import tempfile
 from typing import Any
 
 from .bridge import BridgeError, bridge
 from .core import mcp
 from .doc_engine import assemble_documentation
+from .ifc_validation import ifc_availability, run_ifc_validation
 from .interop import classification_schema, interop_status
-from .tools_qto import _get_report, _get_snapshot, _utc_now
+from .tools_qto import _capture_snapshot, _get_report, _get_snapshot, _utc_now
 from .tools_revisions import _STORE
 from .qto_engine import snapshot_hash
 
@@ -149,10 +154,12 @@ def export_classification_schema(
     esquema JSON abierto (interoperabilidad sin servicios externos).
 
     Incluye: las 13 clases con definición bilingüe, los campos de
-    metadatos con tipos, los conteos observados (opcional) y la
-    candidatura IFC4 por clase —etiquetada explícitamente como
-    ``unvalidated``: es investigación documentada, no una promesa de
-    compatibilidad BIM (docs/INTEROPERABILIDAD.md).
+    metadatos con tipos, los conteos observados (opcional) y el mapeo
+    IFC4 por clase con su estado de validación EXPLÍCITO —
+    ``schema_validated`` desde la ejecución del plan §5 (validado a
+    nivel de esquema IFC4 con lector independiente; el flujo SketchUp
+    Pro sigue sin probar): no es una promesa de compatibilidad BIM
+    (docs/INTEROPERABILIDAD.md).
 
     Args:
         snapshot_id: Snapshot registrado; sus conteos por clase se
@@ -192,9 +199,86 @@ def get_interop_status() -> dict[str, Any]:
 
     Tres niveles separados: capacidades PROBADAS (con pruebas:
     CSV/JSON/XLSX, revisiones Markdown/JSON/CSV, diccionario de
-    clasificación), capacidades DEPENDIENTES DE LA INSTALACIÓN (el
-    exportador .ifc de SketchUp Pro: no probado aquí) e INVESTIGACIÓN
-    (mapeo clase→IFC4 como candidatura NO validada; sin promesas BIM
-    antes de validar con lectores reales).
+    clasificación, validación del mapeo IFC a nivel de esquema),
+    capacidades DEPENDIENTES DE LA INSTALACIÓN (el exportador .ifc de
+    SketchUp Pro: no probado aquí) e INVESTIGACIÓN con alcance
+    preciso (mapeo schema_validated; flujo SketchUp Pro sin validar).
     """
     return interop_status()
+
+
+@mcp.tool
+def validate_ifc_mapping(
+    snapshot_id: str | None = None,
+    output_path: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Valida el MAPEO clase→IFC4 del modelo vivo ejecutando el plan
+    §5 de docs/INTEROPERABILIDAD.md (con el alcance declarado allí):
+
+    captura un snapshot de medición v1.7 (volúmenes certificados),
+    genera un archivo IFC4 real con IfcOpenShell (implementación
+    open-source del estándar), lo reabre de forma independiente y
+    verifica: matriz de entidades por clase, PredefinedType,
+    NetVolume frente al volumen certificado, agregación por
+    IfcBuildingStorey y conservación de los property sets de
+    procedencia §8.1, además de las reglas EXPRESS de IFC4.
+
+    ALCANCE HONESTO: esto valida el MAPEO a nivel de esquema IFC4; el
+    exportador de SketchUp Pro (paso 2 del plan) sigue SIN probar y no
+    se promete roundtrip BIM. IfcOpenShell es opcional: si no está
+    instalado, la respuesta indica cómo instalarlo sin errores
+    crípticos.
+
+    Args:
+        snapshot_id: Snapshot registrado en base métrica 'm'; si se
+            omite, se captura el modelo al vuelo.
+        output_path: Ruta (dentro de las raíces de exportación) donde
+            escribir el ``.ifc`` de referencia con la política de
+            archivos v1.6 y auditoría; sin ella, el SHA-256 del
+            archivo queda en el informe.
+        overwrite: Autorizar la sobrescritura del archivo existente.
+    """
+    availability = ifc_availability()
+    if not availability.get("available"):
+        return {
+            "available": False,
+            "reason": availability["reason"],
+            "install": availability["install"],
+            "hint": "la validación IFC es opcional y local; el resto "
+                    "del proyecto funciona sin ella",
+        }
+    if snapshot_id is not None:
+        snapshot = _get_snapshot(snapshot_id)
+    else:
+        snapshot = _capture_snapshot("m", include_hidden=False)
+    if snapshot.get("unit_base") != "m":
+        return {
+            "available": True,
+            "error": "el snapshot debe estar en base métrica 'm' "
+                     f"(recibido: {snapshot.get('unit_base')!r}); "
+                     "captúralo de nuevo con unit='m'",
+        }
+    with tempfile.TemporaryDirectory(prefix="skmcp-ifc-") as workdir:
+        report = run_ifc_validation(snapshot, workdir)
+        if output_path is not None:
+            ifc_path = report["ifc"]["path"]
+            content = open(ifc_path, encoding="utf-8").read()
+            try:
+                written = bridge.call("write_report_file", {
+                    "path": output_path, "format": "ifc",
+                    "content": content, "overwrite": overwrite})
+            except BridgeError as exc:
+                report["write"] = {"ok": False, "error": str(exc)}
+            else:
+                report["write"] = {"ok": True, **written}
+        # el informe lleva la ruta temporal de trabajo; se elimina para
+        # no filtrar rutas internas (el SHA-256 queda para reproducir)
+        report["ifc"] = {
+            k: v for k, v in report["ifc"].items() if k != "path"}
+        if output_path is None:
+            report["ifc"]["inline_hint"] = (
+                "sin output_path el archivo vive solo durante la "
+                "llamada; su SHA-256 queda en el informe para "
+                "reproducirlo")
+        return report

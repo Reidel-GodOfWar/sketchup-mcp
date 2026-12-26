@@ -43,6 +43,12 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
 ]
+# v1.10: validación IFC §5 (docs/INTEROPERABILIDAD.md). Local y
+# opcional: lector/escritor IFC4 open-source; el servidor funciona
+# sin ella (validate_ifc_mapping responde con las instrucciones).
+ifc = [
+    "ifcopenshell>=0.9,<0.10",
+]
 
 [build-system]
 requires = ["hatchling"]

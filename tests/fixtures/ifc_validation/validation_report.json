@@ -1,0 +1,197 @@
+{
+  "bim_promise": false,
+  "checks": {
+    "entity_matrix": {
+      "classes_expected": 13,
+      "classes_passed": 13,
+      "description": "Clase v1.7 → entidad IFC4 candidata + Classification conservada en Pset_SketchupMcp",
+      "matrix": {
+        "beam": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcBeam",
+          "passed": true
+        },
+        "ceiling": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcCovering",
+          "passed": true,
+          "predefined_passed": true,
+          "predefined_type": "CEILING"
+        },
+        "column": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcColumn",
+          "passed": true
+        },
+        "door": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcDoor",
+          "passed": true
+        },
+        "floor": {
+          "expected": 2,
+          "found": 2,
+          "ifc_class": "IfcSlab",
+          "passed": true,
+          "predefined_passed": true,
+          "predefined_type": "FLOOR"
+        },
+        "furniture": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcFurniture",
+          "passed": true
+        },
+        "other": {
+          "expected": 3,
+          "found": 3,
+          "ifc_class": "IfcBuildingElementProxy",
+          "passed": true
+        },
+        "roof": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcRoof",
+          "passed": true
+        },
+        "room": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcSpace",
+          "passed": true
+        },
+        "slab": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcSlab",
+          "passed": true
+        },
+        "staircase": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcStair",
+          "passed": true
+        },
+        "wall": {
+          "expected": 5,
+          "found": 5,
+          "ifc_class": "IfcWall",
+          "passed": true
+        },
+        "window": {
+          "expected": 1,
+          "found": 1,
+          "ifc_class": "IfcWindow",
+          "passed": true
+        }
+      },
+      "passed": true
+    },
+    "property_sets": {
+      "compared": 20,
+      "description": "Procedencia §8.1 (Classification, SketchUpEntityId, Include, Source, Level, Zone, System) re-leída del Pset_SketchupMcp",
+      "mismatch_count": 0,
+      "mismatches": [],
+      "passed": true
+    },
+    "quantities": {
+      "compared": 14,
+      "description": "NetVolume re-leído frente al volumen certificado (teorema de la divergencia)",
+      "mismatch_count": 0,
+      "mismatches": [],
+      "passed": true,
+      "tolerance_abs": 1e-12,
+      "tolerance_rel": 1e-09
+    },
+    "schema_validation": {
+      "description": "Validador de reglas EXPRESS de IfcOpenShell contra IFC4",
+      "error_count": 0,
+      "errors": [],
+      "express_rules": true,
+      "passed": true
+    },
+    "spatial_aggregation": {
+      "description": "IfcBuildingStorey frente al metadato level de v1.7 (contención de elementos + composición de IfcSpace)",
+      "passed": true,
+      "storeys": [
+        {
+          "expected_count": 9,
+          "found_count": 9,
+          "passed": true,
+          "storey": "N1 (+0.00 m)"
+        },
+        {
+          "expected_count": 9,
+          "found_count": 9,
+          "passed": true,
+          "storey": "N2 (+3.00 m)"
+        },
+        {
+          "expected_count": 2,
+          "found_count": 2,
+          "passed": true,
+          "storey": "(sin nivel)"
+        }
+      ]
+    }
+  },
+  "content_hash": "38b09ff5cb248e69f25d66e82f0e30d429ec6b001cdb6382baa7fe24752778f0",
+  "corpus": {
+    "classes": [
+      "beam",
+      "ceiling",
+      "column",
+      "door",
+      "floor",
+      "furniture",
+      "other",
+      "roof",
+      "room",
+      "slab",
+      "staircase",
+      "wall",
+      "window"
+    ],
+    "classes_expected": 13,
+    "classes_passed": 13,
+    "entity_count": 20,
+    "snapshot_hash": "d0f772c3c22bb6e3a83bbea23eeefbb8e687542d6ebfe8eadfee6dd353d8a5ad",
+    "snapshot_id": "snap-0001",
+    "unit_base": "m"
+  },
+  "declared_differences": [
+    "Generador: IfcOpenShell escribe el IFC4 desde el snapshot de medición; el exportador de SketchUp Pro (paso 2 original de §5) NO se ha probado y sigue pendiente en instalación real.",
+    "Geometría: extrusiones rectangulares de las dimensiones bbox del snapshot colocadas en rejilla indexada (representativas, no la geometría ni la posición del modelo SketchUp).",
+    "Puertas/ventanas: son marcadores planos include=false en el proyecto; viajan como IfcDoor/IfcWindow SIN IfcOpeningElement ni representación (el hueco real lo contiene el muro certificado).",
+    "IFC4 no define plantilla oficial de BaseQuantities con volumen para roof/covering/stair/furniture/proxy: esos valores certificados viajan en Qto_SketchupMcpQuantities (nombre propio).",
+    "room → IfcSpace se agrega a la planta por IfcRelAggregates (composición espacial), no por contención de elementos.",
+    "classified_at no viaja al PSet: es la fecha de clasificación del snapshot (varía por ejecución); queda en el snapshot y en el diccionario de datos. Sin ella el archivo de referencia es reproducible byte a byte (§8.6).",
+    "Sin roundtrip: solo ida (snapshot → IFC4 → lectura independiente)."
+  ],
+  "ifc": {
+    "bytes": 29615,
+    "entity_count": 20,
+    "generator": "IfcOpenShell 0.9.0.post1",
+    "path": "tests/fixtures/ifc_validation/reference_corpus.ifc",
+    "reader": "IfcOpenShell 0.9.0.post1",
+    "schema": "IFC4",
+    "sha256": "902ae2f15c4b3f6d773a23be39a2bc045e90c45dd2d59ad2f8d484a981f56605",
+    "storey_count": 3,
+    "with_geometry": 15
+  },
+  "mapping_level": "schema",
+  "plan": "docs/INTEROPERABILIDAD.md §5 (pasos 1, 3 y 4 ejecutados; paso 2 adaptado a generador IfcOpenShell por falta de SketchUp Pro en el entorno)",
+  "schema": "sketchup_mcp_ifc_validation/1.0",
+  "sketchup_pro_export_tested": false,
+  "verdict": "validated",
+  "warnings": [
+    "duplicate_geometry: 1 set(s)",
+    "entities_excluded_include_false: 6",
+    "face_with_holes_present",
+    "ifc_entities_without_level: hay entidades sin metadato level; se agrupan en la planta '(sin nivel)'"
+  ]
+}

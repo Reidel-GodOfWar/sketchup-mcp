@@ -690,10 +690,15 @@ mismo hash; test_e2e_v110: 2,43 m³ de muro con puerta y dos ventanas
 certificados al 1e-3). Referencias y procedencia: cada revisión
 incrusta snapshot completo + informe con hashes de snapshot/perfil/
 parámetros, la documentación cita sus fuentes por sección y el
-diccionario de clasificación viaja con la candidatura IFC etiquetada
-`unvalidated`. Sin servicios externos: SKETCHUP_MCP_REVISIONS_DIR +
+diccionario de clasificación viaja con el mapeo IFC `schema_validated`
+(plan §5 de docs/INTEROPERABILIDAD.md EJECUTADO: lector independiente
+IfcOpenShell, matriz 13/13, cantidades contra plantillas oficiales
+IFC4, agregación por IfcBuildingStorey, PSets §8.1, evidencia
+reproducible byte a byte en tests/fixtures/ifc_validation/; el flujo
+SketchUp Pro sigue sin probar). Sin servicios externos: IfcOpenShell
+es dependencia opcional LOCAL (extra [ifc]), SKETCHUP_MCP_REVISIONS_DIR +
 directorio local del perfil; test interop dedicado (sin http/https en
-lo probado). Operación local intacta: la suite completa (493 Python +
+lo probado). Operación local intacta: la suite completa (509 Python +
 todas las Ruby) pasa en local con mock, sin red.
 
 ---

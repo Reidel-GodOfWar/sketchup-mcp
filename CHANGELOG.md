@@ -7,10 +7,11 @@ empaquetado.
 ## [1.10.0] — 2026-12-26
 
 Professional Workflow (ROADMAP Fase 5): continuidad del trabajo
-profesional, revisión comparables e interoperabilidad honesta. Once
-herramientas MCP nuevas (144 en total) y una extensión del protocolo de
+profesional, revisiones comparables e interoperabilidad honesta con
+validación IFC REAL (plan §5 de docs/INTEROPERABILIDAD.md). Doce
+herramientas MCP nuevas (145 en total) y una extensión del protocolo de
 batch (`$ref` con `path`) que permite componer sistemas constructivos
-completos en un solo paso de deshacer. La suite crece a 493 tests de
+completos en un solo paso de deshacer. La suite crece a 509 tests de
 Python y 10 tests Ruby nuevos del panel de administración.
 
 ### Añadido
@@ -132,9 +133,14 @@ Python y 10 tests Ruby nuevos del panel de administración.
   (22: catálogo, rangos por unidad, encadenado $ref+path,
   distribución anti-solape, determinismo), `tests/test_doc_engine.py`
   (14: secciones completas, nada inventado, fuentes ausentes
-  declaradas), `tests/test_interop.py` (12: espejo del contrato Ruby,
-  candidaturas nunca validadas, sin códigos inventados, sin servicios
-  externos), `tests/test_e2e_v110.py` (22: ciclo profesional completo
+  declaradas), `tests/test_interop.py` (11: espejo del contrato Ruby,
+  mapeo validado SOLO a nivel de esquema, sin códigos inventados, sin
+  servicios externos), `tests/test_ifc_validation.py` (16: validación
+  IFC §5 completa —unidad con snapshot sintético, E2E por ciclo MCP
+  stdio con corpus de las 13 clases, determinismo de bytes,
+  anti-manipulación de cantidades, escritura `.ifc` con política de
+  archivos y auditoría, evidencia reproducible—),
+  `tests/test_e2e_v110.py` (22: ciclo profesional completo
   sobre el mock —sistemas por batch atómico, revisiones, comparaciones
   con atribución, exports auditados con .md, documentación, interop—),
   `tests/test_panel_v110.rb` (10: resumen administrativo, CERO
@@ -151,6 +157,58 @@ Python y 10 tests Ruby nuevos del panel de administración.
   colocar ventanas dentro del vano de la puerta; ahora reparte
   proporcionalmente entre los tramos libres con margen de extremos y
   de puerta, y los mensajes de error dicen exactamente qué no cabe.
+
+### Validación IFC — plan §5 de docs/INTEROPERABILIDAD.md EJECUTADO
+
+- **`validate_ifc_mapping`** (145ª herramienta, `ifc_validation.py` +
+  `tools_docs.py`): ejecuta el plan de validación §5 sobre el modelo
+  vivo —captura snapshot v1.7 en base métrica, ESCRIBE un archivo
+  IFC4 real con IfcOpenShell (implementación open-source del
+  estándar), lo RE-ABRE de forma independiente y verifica: reglas
+  EXPRESS de IFC4 (0 errores), matriz de entidades 13/13 con
+  `Classification` conservada en `Pset_SketchupMcp` y
+  `PredefinedType` reales (IfcSlab=FLOOR, IfcCovering=CEILING),
+  `NetVolume` re-leído == volumen certificado por divergencia
+  (tolerancia 1e-9; una alteración del ±5 % SE DETECTA), agregación
+  por `IfcBuildingStorey` == metadato `level` (contención para
+  elementos, `IfcRelAggregates` para `IfcSpace`) y conservación de
+  los property sets de procedencia §8.1. El informe declara los
+  desvíos aceptados (§5.2 del documento) y viaja con
+  `sketchup_pro_export_tested=false` y `bim_promise=false`.
+- **Alcance honesto**: el paso 2 original (exportar .ifc desde
+  SketchUp Pro) no es ejecutable en el entorno de pruebas; se
+  documenta ADAPTADO y el estado del mapeo pasa de `unvalidated` a
+  **`schema_validated`** —validado a nivel de esquema IFC4 con lector
+  independiente—, nunca «validated» a secas. `export_classification_schema`
+  y `get_interop_status` reflejan el alcance exacto y las
+  no-promesas se REDUCEN a lo demostrado (el flujo SketchUp Pro y el
+  roundtrip siguen SIN prometerse).
+- **Cantidades contra plantillas OFICIALES**: cada Qto_* usado
+  (Qto_WallBaseQuantities, Qto_SlabBaseQuantities, ...) se comprueba
+  contra las plantillas IfcPropertySetTemplate IFC4 oficiales que
+  distribuye IfcOpenShell antes de escribir (un nombre inexistente
+  aborta). IFC4 no define BaseQuantities con volumen para
+  roof/covering/stair/furniture/proxy: esos valores viajan en
+  `Qto_SketchupMcpQuantities` (nombre propio, declarado).
+- **Evidencia reproducible**: `tests/fixtures/ifc_validation/`
+  versiona el corpus de referencia (13 clases, 20 entidades,
+  `.ifc` de 29 615 bytes, SHA-256 `902ae2f1…8f56605`) y su informe;
+  `python tests/test_ifc_validation.py --regenerate-fixture` lo
+  regenera byte a byte (GlobalIds UUIDv5, conjuntos EXPRESS
+  ordenados, cabecera con fecha fija — §8.6). El `.ifc` puede
+  escribirse en disco con la política de archivos v1.6 (`.ifc`
+  admitido en `write_report_file` con auditoría `report.write`).
+- **Uniclass/OmniClass**: se comprobó el estado de las tablas
+  oficiales (2026-12-26): Uniclass 2015 está licenciada CC BY-ND 4.0
+  (prohíbe redistribuir tablas DERIVADAS como un mapeo versiónado) y
+  OmniClass es copyright de CSI (solicitud por correo). Siguen
+  PENDIENTES con las fuentes documentadas (§2 del documento): este
+  proyecto no publica códigos sin permiso.
+- **Dependencia opcional**: `pip install 'sketchup-mcp-server[ifc]'`
+  (extra `ifc`, ifcopenshell>=0.9,<0.10); CI y la puerta de Release
+  la instalan para ejercitar la validación; sin ella todo funciona y
+  `validate_ifc_mapping` responde con instrucciones accionables
+  (criterio §10: local, sin servicios externos).
 
 ### Notas
 

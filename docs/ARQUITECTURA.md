@@ -129,8 +129,9 @@ librería estándar `json`. `json_min.rb` implementa parser (con escapes
 | `qto_compare.py` | v1.10: comparación de revisiones de REGLAS (partidas, parámetros con procedencia, compatibilidad de re-ejecución) |
 | `construction_systems.py` | v1.10: biblioteca declarativa de sistemas constructivos (expansión a batch atómico con `$ref`+`path`) |
 | `doc_engine.py` | v1.10: ensamblado puro de la documentación de proyecto (nada se inventa: lo que falta se declara) |
-| `interop.py` | v1.10: diccionario de datos de la clasificación (JSON abierto) + candidaturas IFC4 `unvalidated` + estado honesto de interoperabilidad |
-| `tools_revisions.py` / `tools_systems.py` / `tools_docs.py` | v1.10: las once herramientas MCP de revisiones, sistemas y documentación |
+| `interop.py` | v1.10: diccionario de datos de la clasificación (JSON abierto) + mapeo IFC4 `schema_validated` (plan §5 de docs/INTEROPERABILIDAD.md) + estado honesto de interoperabilidad |
+| `ifc_validation.py` | v1.10: validación REAL del mapeo IFC4 (plan §5): snapshot → IFC4 escrito con IfcOpenShell (opcional) → lectura independiente → reglas EXPRESS, matriz 13/13, cantidades contra plantillas oficiales, agregación por plantas y PSets §8.1; determinista (GlobalIds UUIDv5) |
+| `tools_revisions.py` / `tools_systems.py` / `tools_docs.py` | v1.10: las doce herramientas MCP de revisiones, sistemas, documentación e interoperabilidad |
 | `templates.py` | Definición de las plantillas paramétricas (expansión a batch) |
 
 ### Bridge TCP/HTTP

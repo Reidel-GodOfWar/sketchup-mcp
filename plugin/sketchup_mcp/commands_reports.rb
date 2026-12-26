@@ -8,8 +8,11 @@
 # - Security::FilePolicy.check_write!: raíces de exportación, anti
 #   traversal/symlinks y política de sobrescritura EXPLÍCITA (permiso
 #   files.overwrite del cliente + overwrite=true).
-# - Extensiones permitidas: .csv, .json, .xlsx, .md (nunca código
-#   ejecutable; .md llegó en v1.10 para los informes de revisiones).
+# - Extensiones permitidas: .csv, .json, .xlsx, .md, .ifc (nunca código
+#   ejecutable; .md llegó en v1.10 para los informes de revisiones e
+#   .ifc para el archivo de referencia de la validación IFC §5: es
+#   texto STEP ISO-10303-21 inerte, escrito por
+#   validate_ifc_mapping).
 # - Límite de tamaño (10 MiB) y contenido en binario para XLSX (base64).
 #
 # This software is released under the MIT License.
@@ -17,7 +20,7 @@
 module SketchupMCP
   module Commands
     REPORT_MAX_BYTES = 10 * 1024 * 1024
-    REPORT_EXTENSIONS = %w[csv json xlsx md].freeze
+    REPORT_EXTENSIONS = %w[csv json xlsx md ifc].freeze
 
     register('write_report_file') do |args|
       require_args(args, 'path', 'format')
@@ -52,7 +55,7 @@ module SketchupMCP
       unless ext == fmt
         raise SecurityError,
               "La extensión '.#{ext}' no coincide con el formato '#{fmt}' " \
-              'del informe; usa .csv, .json o .xlsx coherentes'
+              'del informe; usa una extensión coherente con el formato'
       end
       # Directorio padre creado de forma segura: check_write! ya lo dejó
       # dentro de una raíz real (los archivos de informe no ejecutan

@@ -668,9 +668,10 @@ definición compartida por instancias se audita UNA vez).
 
 ## v1.10.0 — Professional Workflow (Revisiones y comparativas)
 
-Once herramientas nuevas (144 en total) más el panel de administración.
-Familias del ROADMAP Fase 5 (§10). La interoperabilidad honesta se
-documenta en [docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md).
+Doce herramientas nuevas (145 en total) más el panel de administración.
+Familias del ROADMAP Fase 5 (§10). La interoperabilidad con validación
+IFC REAL (plan §5) se documenta en
+[docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md).
 
 ### Sistemas constructivos (biblioteca declarativa)
 
@@ -731,11 +732,27 @@ recomendado y los parámetros que debes aportar CON FUENTE (§8.1).
   inventa: lo que falta se declara con la herramienta que lo consigue.
 - **`export_classification_schema(snapshot_id?)`** — diccionario de
   datos ABIERTO de la clasificación v1.7 (13 clases es/en, metadatos
-  tipados, conteos observados con fuente) con la candidatura IFC4 por
-  clase etiquetada `unvalidated`.
+  tipados, conteos observados con fuente) con el mapeo IFC4 por clase
+  y su estado de validación EXPLÍCITO (`schema_validated`: validado a
+  nivel de esquema con lector independiente; el flujo SketchUp Pro
+  sigue sin probar).
 - **`get_interop_status()`** — qué es PROBADO, qué depende de la
-  instalación de SketchUp y qué es INVESTIGACIÓN; sin promesas BIM
-  (ver [docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md)).
+  instalación de SketchUp y qué queda de investigación con ALCANCE
+  exacto; sin promesas BIM (ver
+  [docs/INTEROPERABILIDAD.md](INTEROPERABILIDAD.md)).
+- **`validate_ifc_mapping(snapshot_id?, output_path?, overwrite?)`** —
+  ejecuta el plan de validación §5 sobre el modelo vivo: captura un
+  snapshot v1.7 en base métrica, ESCRIBE un archivo IFC4 real con
+  IfcOpenShell (dependencia opcional local:
+  `pip install 'sketchup-mcp-server[ifc]'`; sin ella responde con
+  instrucciones accionables), lo RE-ABRE de forma independiente y
+  verifica reglas EXPRESS de IFC4, matriz de entidades por clase,
+  `PredefinedType`, `NetVolume` contra el volumen certificado,
+  agregación por `IfcBuildingStorey` y property sets de procedencia
+  §8.1. Con `output_path` escribe el `.ifc` dentro de las raíces de
+  exportación con la política de archivos v1.6 y auditoría. El
+  informe declara los desvíos aceptados (§5.2) y NUNCA promete BIM:
+  `sketchup_pro_export_tested=false`.
 
 ### Panel de administración (dentro de SketchUp)
 

@@ -574,9 +574,18 @@ class TestV110E2E(unittest.TestCase):
             "snapshot_id": self.snap2}))
         schema = out["schema"]
         self.assertEqual(len(schema["classes"]), 13)
-        self.assertTrue(all(c["ifc_candidate_status"] == "unvalidated"
+        # el mapeo IFC4 viaja con su estado de validación EXPLÍCITO:
+        # schema_validated (plan §5 ejecutado), nunca «validated» a secas
+        self.assertTrue(all(c["ifc_candidate_status"] ==
+                            "schema_validated"
                             for c in schema["classes"]))
-        self.assertFalse(schema["ifc_research"]["validated"])
+        self.assertFalse(schema["ifc_research"]["validated"],
+                         "el plan COMPLETO (paso 2: SketchUp Pro) "
+                         "sigue pendiente")
+        self.assertFalse(schema["ifc_research"]["roundtrip_tested"])
+        self.assertEqual(
+            schema["ifc_research"]["mapping_validation"]["level"],
+            "schema")
         self.assertTrue(schema["observed"]["counts"])  # conteos del modelo
         self.assertIn("snapshot:", schema["observed"]["source"] or "")
 
@@ -585,10 +594,17 @@ class TestV110E2E(unittest.TestCase):
         self.assertIn("proven", status)
         self.assertIn("markdown", status["proven"]["revision_formats"])
         self.assertFalse(status["installation_dependent"]["verified_here"])
-        self.assertEqual(status["research"]["ifc"]["status"], "research")
+        # alcance exacto: schema_validated, pero sin flujo SketchUp Pro
+        # ni roundtrip (plan §5 de docs/INTEROPERABILIDAD.md)
+        self.assertEqual(status["research"]["ifc"]["status"],
+                         "schema_validated")
+        self.assertFalse(status["research"]["ifc"]
+                         ["sketchup_pro_export_tested"])
         self.assertTrue(status["explicit_non_promises"])
         joined = " ".join(status["explicit_non_promises"])
         self.assertIn("BIM", joined)
+        self.assertIn("roundtrip", joined)
+        self.assertIn("SketchUp Pro", joined)
 
     # ------------------------------------------------------------------
     # Comparación de reglas (§10)
