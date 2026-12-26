@@ -564,6 +564,35 @@ run_test 'validate_measurements: resumen y conteos coherentes' do
 end
 
 # ------------------------------------------------------------------
+# v1.10.1 (issue #4): el mock debe seguir modelando la API real
+# ------------------------------------------------------------------
+run_test 'mock fiel a la API real: ComponentInstance SIN #entities' do
+  defn = $mock_model.add_definition('GuardApiReal')
+  inst = ents.add_instance(defn, Geom::Transformation.new)
+  # La API real verificada (issue #4, SketchUp 2024): las instancias NO
+  # responden a #entities; sus hijos viven en definition.entities. Si
+  # alguien vuelve a añadir #entities al mock, los tests dejarían de
+  # detectar código que la API real rompe (el walk de v1.10.0 llegó a
+  # producción precisamente por ese #entities fingido).
+  assert !inst.respond_to?(:entities), 'el mock volvió a fingir #entities'
+  assert inst.definition.respond_to?(:entities), 'definition.entities debe existir'
+end
+
+run_test 'get_model_measurements recorre el interior de una instancia (issue #4)' do
+  # Regresión directa del error reportado: NoMethodError undefined method
+  # 'entities' para ComponentInstance en walk (v1.10.0). Se coloca una
+  # instancia nueva y su interior debe medirse (1 m³) sin excepción.
+  defn = $mock_model.add_definition('GuardWalk')
+  add_cube(m_to_in(1.0), defn.entities)
+  ents.add_instance(defn, Geom::Transformation.new)
+  res = call_cmd('get_model_measurements', { 'unit' => 'm' })
+  row = res[:by_definition].find { |r| r[:definition] == 'GuardWalk' }
+  assert row, 'la instancia nueva aparece en el desglose'
+  assert row[:instances] == 1, "1 instancia, hay #{row[:instances]}"
+  assert_close row[:volume_definition].to_f, 1.0, 1e-3
+end
+
+# ------------------------------------------------------------------
 puts
 if $failures.empty?
   puts "OK: #{$tests} tests de mediciones v1.7 pasaron."

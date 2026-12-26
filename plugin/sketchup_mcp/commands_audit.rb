@@ -76,7 +76,10 @@ module SketchupMCP
           break if walked > AUDIT_MAX_WALK
           yield(e, depth)
           if audit_container?(e) && depth < MAX_STRUCTURE_DEPTH
-            queue << [e.entities, depth + 1]
+            # v1.10.1 (issue #4): ComponentInstance no responde a
+            # #entities; sus hijos viven en definition.entities.
+            queue << [SketchupMCP::Measurements::Api.container_entities(e),
+                       depth + 1]
           end
         end
         break if walked > AUDIT_MAX_WALK
@@ -381,10 +384,13 @@ module SketchupMCP
             depth: depth
           }
           if audit_container?(e)
-            node[:children] = e.entities.to_a.length
+            # v1.10.1 (issue #4): ComponentInstance no responde a
+            # #entities; los hijos viven en definition.entities.
+            children = SketchupMCP::Measurements::Api.container_entities(e)
+            node[:children] = children.to_a.length
             if depth < depth_limit
               nodes << node
-              walk_node.call(e.entities, depth + 1, path + [node[:id]])
+              walk_node.call(children, depth + 1, path + [node[:id]])
               next
             end
             node[:truncated_children] = true

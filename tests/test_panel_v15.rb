@@ -25,12 +25,19 @@ module UI
   @messages = []
   class << self
     attr_reader :messages
+    # v1.10.1 (issue #4): último callback registrado por el poller, para
+    # poder ejercitarlo (test del sleep que cede el GVL en SketchUp).
+    attr_reader :last_timer_block
   end
   def self.messagebox(msg, type = 0); @messages << msg; end
   def self.inputbox(prompts, defaults, title); [defaults[0].to_s]; end
   def self.menu(name); MenuStub.new; end
-  # Sin poller: los tests de aquí son unitarios (no despachan comandos).
-  def self.start_timer(_interval, _repeat = false, &_block); nil; end
+  # Sin despacho automático (tests unitarios), pero conservando el
+  # callback del poller: devuelve nil como antes, sin hilo.
+  def self.start_timer(_interval, _repeat = false, &block)
+    @last_timer_block = block
+    nil
+  end
   def self.stop_timer(_id); end
 
   class HtmlDialog
@@ -276,6 +283,35 @@ run_test('limpieza de certificados de prueba') do
   certs_dir = File.join(this_dir, '..', 'plugin', 'sketchup_mcp', 'certs')
   FileUtils.rm_rf(certs_dir)
   assert !File.exist?(certs_dir)
+end
+
+# ------------------------------------------------------------------
+# v1.10.1 (issue #4): el poller cede el GVL antes de despachar
+# ------------------------------------------------------------------
+puts ''
+puts '== v1.10.1: poller y GVL =='
+
+run_test('el poller duerme 1 ms por vuelta: cede el GVL (issue #4)') do
+  # En SketchUp el hilo principal retiene el GVL ocioso y el callback de
+  # Ruby puro nunca lo libera: los hilos lectores TCP (handshake, lectura
+  # de líneas) se quedan sin turno durante segundos (ping 3-35 s, issue
+  # #4). El fix duerme 1 ms al inicio del callback. Aquí se arranca el
+  # servidor REAL contra el stub de UI (que conserva el callback), se le
+  # dan 20 vueltas con la cola vacía y se mide que ceda esos 20 ms:
+  # si alguien quita el sleep, las vueltas tardan microsegundos y el test
+  # falla. (El efecto real sobre el GVL solo se observa en SketchUp.)
+  server = SketchupMCP::Server.new(0) # puerto efímero libre
+  begin
+    assert server.start, 'el servidor TCP arranca'
+    poller = UI.last_timer_block
+    assert poller, 'el callback del poller quedó registrado en UI.start_timer'
+    t0 = Time.now
+    20.times { poller.call } # cola vacía: despachar no hace nada
+    dt = Time.now - t0
+    assert dt >= 0.02, "20 vueltas deben dormir >= 20 ms (1 ms por vuelta); medido #{dt}s"
+  ensure
+    server.stop
+  end
 end
 
 # ------------------------------------------------------------------

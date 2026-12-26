@@ -4,6 +4,86 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [1.10.1] — 2026-12-27
+
+Correcciones de compatibilidad real y de la puerta de publicación,
+reportadas contra v1.10.0 en **issue #4** (SketchUp Pro 2024
+`24.0.484`, Ruby `3.2.2`, Windows 11): sin cambios de contrato — las
+herramientas afectadas pasan de error a resultado y ninguna respuesta
+válida cambia. Instalable encima de v1.10.0.
+
+### Corregido
+
+- **Descubrimiento de credenciales con `support_path` vacío (issue #4,
+  problema 1).** `plugin/sketchup_mcp/security.rb` escribe `clients.json`
+  en `~/.sketchup_mcp/security` cuando `Sketchup.support_path` no está
+  disponible o está vacío (SketchUp 2024 en Windows), pero
+  `server/sketchup_mcp_server/credentials.py::_candidate_dirs()` no
+  buscaba ahí: sin `SKETCHUP_MCP_SECURITY_DIR`, el servidor MCP fallaba
+  con «no tiene credenciales» aunque el plugin hubiera creado el
+  almacén. Añadido ese fallback como cuarto candidato (prioridad baja:
+  `$SKETCHUP_MCP_SECURITY_DIR`, `%APPDATA%` y macOS siguen ganando;
+  solo entra si el directorio existe). 5 tests nuevos en
+  `test_credentials.py` (descubrimiento en el fallback, prioridad del
+  env dir, misma validación de JSON/secretos) y `Path.home()` parcheado
+  a un directorio temporal en los tests que asumen «nada más
+  encontrable», para que el almacén real del desarrollador no
+  contamine los resultados.
+
+- **Poller y GVL: handshake/ping de 3–35 s (issue #4, problema 2).** El
+  hilo principal de SketchUp retiene el GVL mientras está ocioso y el
+  callback del poller (`UI.start_timer(0.05, true) { process_queue }`)
+  era Ruby puro que nunca lo liberaba: los hilos lectores TCP quedaban
+  sin turno durante segundos y `hello`/`auth_response`/`ping` excedían
+  los timeouts del bridge (10 s / 5 s). El callback ahora duerme 1 ms
+  antes de despachar: cede el GVL y el ping real baja a 0.2–0.3 s
+  (verificado por el reportero en SketchUp real; en mock el sleep es
+  inocuo). Test Ruby nuevo que captura el callback del poller y exige
+  el ≥1 ms por vuelta: quitar el `sleep` rompe el test. (El efecto real
+  sobre el GVL solo es observable en SketchUp.)
+
+- **`Sketchup::ComponentInstance` no responde a `#entities` (issue #4,
+  problema 3).** `Measurements::Extract.walk` hacía
+  `container.entities` para grupos E instancias; en SketchUp real las
+  instancias no responden a `#entities` (sus hijos viven en
+  `definition.entities`), así que `get_model_measurements` y cualquier
+  comando que recorra un subárbol con instancias (`measure_geometry`,
+  `validate_measurements`, `validate_solids`, …) lanzaban
+  `NoMethodError … undefined method 'entities' for
+  #<Sketchup::ComponentInstance>`. El mock fingía `#entities` en
+  `MockComponentInstance` y por eso la suite no lo detectó. Corregido
+  el `walk` con el helper público `Measurements::Api.container_entities`
+  y el **mock corregido** para dejar de fingir la API inexistente — lo
+  que destapó y permitió corregir el mismo patrón en:
+  `solid_ops.rb#extract_faces` (booleanas y auditorías con instancias),
+  `commands_audit.rb` (`audit_walk`, `inspect_model_structure`,
+  `audit_solid`), `commands.rb` (`get_entity_info`;
+  `walk_entities`/`find_entity`, que además no descendía al interior de
+  componentes en SketchUp real pese a prometer «cualquier nivel») y
+  `commands_geometry.rb` (`get_model_stats::total_nested`). Tests Ruby
+  nuevos: guardián del mock (la instancia SIN `#entities`) y regresión
+  de medición sobre instancia recién colocada.
+
+### CI / publicación
+
+- **CI rojo en `main` desde v1.10.0 (reproducido localmente).** La
+  suite de CI instala `ifcopenshell` y por eso ejecuta
+  `test_ifc_validation.py`; el ejecutor de reglas EXPRESS de
+  IfcOpenShell reescribe aserciones con `_pytest` en runtime y moría
+  con `ModuleNotFoundError: No module named '_pytest'` (localmente,
+  sin `ifcopenshell`, esos tests se saltan: verde local, rojo en CI).
+  Corregido: `pytest` pasa a formar parte del extra `ifc`
+  (`pip install 'sketchup-mcp-server[ifc]'`) y de las dependencias de
+  CI y Release; `ifc_validation.py` convierte ese error críptico en un
+  mensaje accionable en español con las instrucciones de instalación.
+
+### Documentación
+
+- `docs/SEGURIDAD.md` §2: el autodescubrimiento documenta el fallback
+  `~/.sketchup_mcp/security` del plugin.
+- `README.md` y `ROADMAP.md` §4.1: conteos de tests y registro de la
+  versión. Suite: **514 tests Python** y **160 tests Ruby** en verde.
+
 ## [1.10.0] — 2026-12-26
 
 Professional Workflow (ROADMAP Fase 5): continuidad del trabajo

@@ -35,7 +35,9 @@ jobs:
           pip install --upgrade build
           # v1.10 §5: dependencia OPCIONAL de la validación IFC; la
           # puerta de publicación la ejercita con el generador real.
-          pip install ifcopenshell
+          # v1.10.1: pytest es parte del extra ifc — el ejecutor de reglas
+          # EXPRESS de IfcOpenShell reescribe aserciones con _pytest.
+          pip install ifcopenshell pytest
 
       - name: Puerta — suite completa (Python + Ruby)
         env:

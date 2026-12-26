@@ -24,7 +24,11 @@ jobs:
           pip install -e server
           # v1.10 §5: dependencia OPCIONAL de la validación IFC (los
           # tests saltan limpiamente si no está; así se ejercitan en CI).
-          pip install ifcopenshell
+          # v1.10.1: pytest es parte del extra ifc — el ejecutor de reglas
+          # EXPRESS de IfcOpenShell reescribe aserciones con _pytest
+          # (issue #4/CI: sin él, test_ifc_validation muere con
+          # "No module named '_pytest'").
+          pip install ifcopenshell pytest
 
       - name: Tests (bridge + E2E + ciclo MCP + carga del plugin)
         env:

@@ -593,7 +593,22 @@ def verify_reference_ifc(path: str,
 
     # -- reglas EXPRESS IFC4 (validador de IfcOpenShell) ---------------
     logger = ifcopenshell.validate.json_logger()
-    ifcopenshell.validate.validate(path, logger, express_rules=True)
+    try:
+        ifcopenshell.validate.validate(path, logger, express_rules=True)
+    except ModuleNotFoundError as exc:
+        # v1.10.1 (CI rojo en v1.10.0): el ejecutor de reglas EXPRESS de
+        # IfcOpenShell reescribe aserciones con _pytest; sin pytest
+        # instalado muere con "No module named '_pytest'" — críptico
+        # para el usuario. Se convierte en un error accionable.
+        if exc.name in ("_pytest", "pytest"):
+            raise RuntimeError(
+                "Las reglas EXPRESS de IfcOpenShell requieren 'pytest' "
+                "instalado (el ejecutor de reglas reescribe aserciones "
+                "con _pytest). Instale el extra completo: "
+                "pip install 'sketchup-mcp-server[ifc]' —o directamente "
+                "pip install pytest— antes de validar."
+            ) from exc
+        raise
     schema_errors = [s["message"] if isinstance(s, dict)
                      else getattr(s, "message", str(s))
                      for s in logger.statements]

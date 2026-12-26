@@ -20,6 +20,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SERVER_DIR = os.path.join(os.path.dirname(TESTS_DIR), "server")
@@ -216,7 +217,10 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
         descubrible, el bridge explica la migración en vez de fallar con
         un error críptico. v1.6.2: si hay almacén local, se usa (test de
         abajo); este test fuerza el caso "nada configurado, nada
-        encontrado" despejando las variables de descubrimiento."""
+        encontrado" despejando las variables de descubrimiento.
+        v1.10.1: Path.home() se parchea para que el fallback
+        ~/.sketchup_mcp/security (issue #4) no encuentre el almacén real
+        del desarrollador y el test siga siendo hermético."""
         saved = {}
         for var in ("SKETCHUP_MCP_CLIENT_ID", "SKETCHUP_MCP_SECRET",
                     "SKETCHUP_MCP_SECURITY_DIR"):
@@ -226,6 +230,12 @@ class TestBridgeAgainstFakeServer(unittest.TestCase):
             else os.environ.pop(k, None)
             for k, v in saved.items()
         ])
+        empty_home = tempfile.mkdtemp(prefix="skmcp-bridge-home-")
+        self.addCleanup(shutil.rmtree, empty_home, True)
+        patcher = mock.patch.object(Path, "home",
+                                    return_value=Path(empty_home))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         bridge = SketchupBridge(port=self.port, timeout=5.0,
                                 client_id="", secret="")
         try:

@@ -22,6 +22,8 @@ Orden de búsqueda (la primera coincidencia gana):
    (mock de SketchUp) y para instalaciones con rutas personalizadas.
 2. Windows: ``%APPDATA%/SketchUp/SketchUp 202*/SketchUp/sketchup_mcp/security/clients.json``
 3. macOS: ``~/Library/Application Support/SketchUp 202*/SketchUp/sketchup_mcp/security/clients.json``
+4. Fallback del plugin cuando ``Sketchup.support_path`` no está disponible
+   o está vacío (p. ej. SketchUp 2024 en Windows, issue #4): ``~/.sketchup_mcp/security/clients.json``
 
 (En Linux no existe SketchUp de escritorio; el punto 1 cubre CI/desarrollo.)
 
@@ -89,6 +91,17 @@ def _candidate_dirs() -> list[Path]:
             reverse=True,
         )
         dirs.extend(found)
+    except OSError:
+        pass
+
+    # 4) Fallback del plugin cuando Sketchup.support_path no está disponible
+    #    o está vacío (p. ej. SketchUp 2024, issue #4): ~/.sketchup_mcp/security.
+    #    Es el mismo almacén que escribe plugin/sketchup_mcp/security.rb
+    #    (base_dir) en ese caso.
+    try:
+        home_fallback = Path.home() / ".sketchup_mcp" / "security"
+        if home_fallback.is_dir():
+            dirs.append(home_fallback)
     except OSError:
         pass
 

@@ -589,7 +589,10 @@ class MockComponentInstance < MockEntity
     @name = ''
     definition.count += 1
   end
-  def entities; @definition.entities; end
+  # SIN #entities a propósito (issue #4, v1.10.1): la API real de
+  # Sketchup::ComponentInstance NO responde a #entities; sus hijos
+  # viven en definition.entities. El mock debe modelar la API real
+  # verificada para que los tests detecten código que la incumpla.
 end
 
 # ------------------------------------------------------------------

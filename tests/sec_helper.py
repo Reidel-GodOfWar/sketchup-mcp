@@ -23,6 +23,24 @@ import time
 SESSION_LABEL = b"skmcp-session-v2"
 
 
+def _plugin_version() -> str:
+    """Versión del plugin leída de su fuente única (plugin/sketchup_mcp.rb),
+    igual que scripts/build_rbz.sh: así ningún test de get_versions se
+    desincroniza en cada bump (v1.10.1)."""
+    import re
+    tests_dir = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(os.path.dirname(tests_dir), "plugin",
+                            "sketchup_mcp.rb"), encoding="utf-8").read()
+    match = re.search(r"VERSION\s*=\s*'([^']+)'\.freeze", src)
+    if not match:
+        raise AssertionError("no se pudo leer VERSION del plugin")
+    return match.group(1)
+
+
+#: Versión sincronizada del repo (plugin == servidor == empaquetado).
+PLUGIN_VERSION = _plugin_version()
+
+
 def prepare_security_env(tag: str) -> str:
     """Crea un directorio de seguridad aislado y lo deja en os.environ.
 

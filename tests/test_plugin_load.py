@@ -35,6 +35,9 @@ import unittest
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 RUBY = os.environ.get("RUBY_BIN", "ruby")
+
+sys.path.insert(0, TESTS_DIR)
+import sec_helper  # noqa: E402  (PLUGIN_VERSION, v1.10.1)
 MOCK_PORT = 9879  # puerto propio para no chocar con los demás tests
 
 # Runner mínimo: define los stubs de la API de SketchUp, carga el punto
@@ -196,7 +199,7 @@ class TestPluginLoadChain(unittest.TestCase):
                                 "el arranque no creó el cliente default")
         self.assertFalse(report.get("security_corrupt"),
                          "el almacén recién creado no puede estar corrupto")
-        self.assertEqual(report.get("ext_version"), "1.10.0")
+        self.assertEqual(report.get("ext_version"), sec_helper.PLUGIN_VERSION)
 
     def test_bootstrap_starts_server_on_configured_port(self):
         """El servidor arranca solo en el puerto guardado (autostart)."""

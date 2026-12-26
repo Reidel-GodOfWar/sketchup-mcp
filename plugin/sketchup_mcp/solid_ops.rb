@@ -1367,7 +1367,19 @@ module SketchupMCP
     def extract_faces(entity, label)
       faces = []
       t = world_transform(entity)
-      entity.entities.to_a.each do |e|
+      # v1.10.1 (issue #4): Sketchup::ComponentInstance no responde a
+      # #entities; sus hijos viven en definition.entities (los grupos
+      # sí responden a #entities). El módulo se mantiene autocontenido,
+      # así que aquí va la misma lógica que Measurements::Api.
+      ents = if entity.respond_to?(:entities)
+               entity.entities
+             elsif entity.respond_to?(:definition) &&
+                   entity.definition.respond_to?(:entities)
+               entity.definition.entities
+             else
+               []
+             end
+      ents.to_a.each do |e|
         next unless e.is_a?(Sketchup::Face)
         outer_loop = e.outer_loop
         outer = dedupe_points(outer_loop.vertices.map { |v| vertex_pos(v, t) })

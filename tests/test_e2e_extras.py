@@ -25,8 +25,10 @@ sys.path.insert(0, SERVER_DIR)
 
 from sketchup_mcp_server.bridge import BridgeError, SketchupBridge  # noqa: E402
 
-
 import sec_helper
+
+
+PLUGIN_VERSION = sec_helper.PLUGIN_VERSION
 
 
 def start_mock(port: int) -> subprocess.Popen:
@@ -189,7 +191,11 @@ class TestV110NewCommands(unittest.TestCase):
 
     def test_get_versions(self):
         versions = self.bridge.call("get_versions")
-        self.assertEqual(versions["plugin"], "1.10.0")
+        # v1.10.1: se compara contra la constante REAL del plugin, no contra
+        # una cadena fija que se desincroniza en cada bump.
+        from sketchup_mcp_server import __version__ as server_version
+        self.assertEqual(versions["plugin"], PLUGIN_VERSION)
+        self.assertEqual(server_version, PLUGIN_VERSION)
         self.assertIsInstance(versions["sketchup"], str)
         self.assertIsInstance(versions["ruby"], str)
 

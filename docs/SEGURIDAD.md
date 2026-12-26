@@ -94,9 +94,13 @@ extra sobre el perfil, `secret` (256 bits, hexadecimal), `revoked`.
 **Autodescubrimiento local (v1.6.2, `server/credentials.py`):** sin
 credenciales configuradas, el servidor MCP lee `clients.json` del mismo
 usuario (mismas rutas que arriba, más `$SKETCHUP_MCP_SECURITY_DIR` para
-tests/rutas personalizadas) y usa el cliente `default` activo. No cambia
-el modelo: el secreto sigue sin viajar (firma el desafío), lo explícito
-siempre gana, y leer un 0600 del propio usuario no otorga nada nuevo.
+tests/rutas personalizadas y, desde v1.10.1, el fallback
+`~/.sketchup_mcp/security` —donde el plugin escribe cuando
+`Sketchup.support_path` no está disponible o está vacío, p. ej.
+SketchUp 2024 en Windows, issue #4—) y usa el cliente `default`
+activo. No cambia el modelo: el secreto sigue sin viajar (firma el
+desafío), lo explícito siempre gana, y leer un 0600 del propio usuario
+no otorga nada nuevo.
 Cubre el fallo de UX de v1.6.0/1.6.1: instalar y que todo tool-call
 falle con «no tiene credenciales» aunque el almacén estuviera ahí.
 

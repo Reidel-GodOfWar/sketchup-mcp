@@ -198,7 +198,14 @@ module SketchupMCP
       SketchupMCP.event_log.push(:info, "Servidor TCP activo en 127.0.0.1:#{@port}")
       @accept_thread = Thread.new { accept_loop }
       # Poller en el hilo principal: procesa la cola de peticiones cada 50 ms.
-      @timer_id = UI.start_timer(0.05, true) { process_queue }
+      # El sleep de 1 ms es deliberado (issue #4, v1.10.1): en SketchUp el
+      # hilo principal retiene el GVL mientras está ocioso y el callback del
+      # poller es Ruby puro que no libera el GVL, así que los hilos lectores
+      # TCP (handshake y lectura de líneas) se quedan sin turno durante
+      # segundos (handshake/ping de 3-35 s). Dormir 1 ms cada 50 ms cede el
+      # GVL: ping ~0.2-0.3 s, coste despreciable. Sin SketchUp real (mock),
+      # el sleep es inocuo.
+      @timer_id = UI.start_timer(0.05, true) { sleep 0.001; process_queue }
       true
     end
 

@@ -1,6 +1,6 @@
 [project]
 name = "sketchup-mcp-server"
-version = "1.10.0"
+version = "1.10.1"
 description = "Servidor MCP (Model Context Protocol) que conecta clientes IA con SketchUp Pro 2024+ mediante un plugin Ruby."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -46,8 +46,13 @@ dev = [
 # v1.10: validación IFC §5 (docs/INTEROPERABILIDAD.md). Local y
 # opcional: lector/escritor IFC4 open-source; el servidor funciona
 # sin ella (validate_ifc_mapping responde con las instrucciones).
+# v1.10.1 (issue #4 / CI rojo): el ejecutor de reglas EXPRESS de
+# IfcOpenShell reescribe aserciones con _pytest en runtime, así que el
+# extra completo necesita pytest (sin él, validate muere con
+# "No module named '_pytest'"; el error ahora es accionable).
 ifc = [
     "ifcopenshell>=0.9,<0.10",
+    "pytest>=8.0",
 ]
 
 [build-system]

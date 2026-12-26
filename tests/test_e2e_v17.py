@@ -342,7 +342,7 @@ class TestMeasurementsE2E(unittest.TestCase):
     def test_12_versions_v170(self):
         """get_versions reporta el plugin 1.10.0."""
         versions = self._payload(self._tool("get_versions"))
-        self.assertEqual(versions["plugin"], "1.10.0")
+        self.assertEqual(versions["plugin"], sec_helper.PLUGIN_VERSION)
 
 
 if __name__ == "__main__":

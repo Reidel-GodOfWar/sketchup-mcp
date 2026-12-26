@@ -117,8 +117,13 @@ module SketchupMCP
     def walk_entities(ents, &block)
       ents.to_a.each do |e|
         block.call(e)
-        if e.respond_to?(:entities)
-          walk_entities(e.entities, &block)
+        # v1.10.1 (issue #4): ComponentInstance no responde a #entities;
+        # sus hijos viven en definition.entities. Se desciende también a
+        # instancias (Api.container_entities) para que «cualquier nivel de
+        # anidamiento» incluya el interior de los componentes.
+        if SketchupMCP::Measurements::Api.group_or_instance?(e)
+          walk_entities(
+            SketchupMCP::Measurements::Api.container_entities(e), &block)
         end
       end
     end
@@ -293,7 +298,10 @@ module SketchupMCP
         info[:end_pt] = [entity.end.position.x, entity.end.position.y, entity.end.position.z]
       end
       if entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance)
-        info[:entities_count] = entity.entities.to_a.length
+        # v1.10.1 (issue #4): ComponentInstance no responde a #entities;
+        # los hijos viven en definition.entities.
+        info[:entities_count] = SketchupMCP::Measurements::Api
+                                 .container_entities(entity).to_a.length
         t = entity.transformation
         info[:transformation] = {
           translation: [t.to_a[12], t.to_a[13], t.to_a[14]],

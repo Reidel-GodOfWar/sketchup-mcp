@@ -545,6 +545,21 @@ module SketchupMCP
            e.is_a?(Sketchup::ComponentInstance))
       end
 
+      # Entidades hijas de un contenedor. Ojo: Sketchup::ComponentInstance
+      # no responde a #entities (issue #4, v1.10.1); sus hijos viven en
+      # definition.entities. Los grupos, en cambio, sí responden a
+      # #entities (público y documentado), y se prefieren directos.
+      def container_entities(container)
+        if container.respond_to?(:entities)
+          container.entities
+        elsif container.respond_to?(:definition) &&
+              container.definition.respond_to?(:entities)
+          container.definition.entities
+        else
+          container
+        end
+      end
+
       # Diccionarios de atributos (entidad o instancia: la API real los
       # guarda por instancia, no por definición).
       def set_meta!(e, key, value)
@@ -583,7 +598,7 @@ module SketchupMCP
         if Api.group_or_instance?(container)
           transform = compose(transform, container)
           path = path + [path_node(container)]
-          container = container.entities
+          container = Api.container_entities(container)
         end
         ents = container.respond_to?(:entities) ? container.entities : container
         ents.to_a.each do |e|

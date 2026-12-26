@@ -105,7 +105,7 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 | `plugin/` | Complemento Ruby para SketchUp (se instala como `.rbz`) — servidor TCP + HTTP/HTTPS con token, 122 comandos, panel de estado y administración |
 | `server/` | Servidor MCP en Python (FastMCP), publicable en PyPI — 145 herramientas, bridge TCP/HTTP(S) con heartbeat y cancelación |
 | `clients/` | Configs listos para Claude Desktop, opencode, cliente remoto (LAN) y cualquier cliente MCP |
-| `tests/` | Mock de SketchUp en Ruby + 509 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.10.0; v1.7: mediciones trazables; v1.8: cantidades declarativas; v1.9: arquitectura y auditoría; v1.10: revisiones comparables, sistemas constructivos, documentación, interop y validación IFC §5) y 148 en Ruby puro (motor booleano + corpus híbrido + contratos v1.9 + panel/cancelación/TLS + panel de administración) |
+| `tests/` | Mock de SketchUp en Ruby + 514 tests Python (carga del plugin, protocolo E2E, bridge, MCP stdio, v1.1.0–v1.10.0; v1.7: mediciones trazables; v1.8: cantidades declarativas; v1.9: arquitectura y auditoría; v1.10: revisiones comparables, sistemas constructivos, documentación, interop y validación IFC §5) y 160 en Ruby puro (motor booleano + corpus híbrido + contratos v1.9 + panel/cancelación/TLS + panel de administración; desde v1.10.1 el mock es fiel a la API real: ComponentInstance sin `#entities`) |
 | `docs/` | Arquitectura, catálogo de herramientas, recetas Ruby y guías de publicación (PyPI, Extension Warehouse) |
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)

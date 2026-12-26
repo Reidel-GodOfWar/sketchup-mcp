@@ -154,8 +154,12 @@ module SketchupMCP
       walk_all = lambda do |es, acc|
         es.to_a.each do |e|
           acc[:total] += 1
-          if e.respond_to?(:entities)
-            walk_all.call(e.entities, acc)
+          # v1.10.1 (issue #4): ComponentInstance no responde a #entities;
+          # se desciende también a instancias vía definition.entities para
+          # que total_nested cuente el interior de los componentes.
+          if SketchupMCP::Measurements::Api.group_or_instance?(e)
+            walk_all.call(
+              SketchupMCP::Measurements::Api.container_entities(e), acc)
           end
         end
       end

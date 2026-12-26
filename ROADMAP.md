@@ -208,6 +208,7 @@ Se mantendrá SemVer (`MAJOR.MINOR.PATCH`) y la misma versión lógica en los co
 | 1.8.0 | Quantity Takeoff | Reglas, perfiles, cantidades e informes | **Hecho** (2026-12-26) |
 | 1.9.0 | Advanced Modeling & Quality | Herramientas arquitectónicas, validación y motor booleano híbrido | **Hecho** (2026-12-26) |
 | 1.10.0 | Professional Workflow | Revisiones comparables, sistemas constructivos, documentación e interop honesta | **Hecho** (2026-12-26) |
+| 1.10.1 | Correcciones issue #4 + CI | Credenciales en `~/.sketchup_mcp`, GVL del poller, walk de instancias; CI verde | **Hecho** (2026-12-27) |
 
 La secuencia es una propuesta. Una versión no se publica por haber llegado a una fecha, sino al superar sus criterios de aceptación.
 
