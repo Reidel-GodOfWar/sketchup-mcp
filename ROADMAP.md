@@ -88,6 +88,47 @@ que jamás se autoaplican, permiso nuevo `measurements.manage`
 Ruby + 12 E2E MCP). v1.6.1/1.6.2 por delante: fastmcp 4.1.8 y
 autodescubrimiento de credenciales locales.
 
+### v1.10.1 (2026-12-27) — correcciones del issue #4 + CI verde
+
+Compatibilidad real con SketchUp Pro 2024/Windows (issue #4): el servidor
+Python descubre credenciales también en `~/.sketchup_mcp/security`, el
+poller cede el GVL (sleep de 1 ms; ping real 0,2–0,3 s), el walk de
+`ComponentInstance` pasa por `definition.entities` (mock fiel a la API
+real) y `_pytest` entra en el extra ifc (CI rojo de v1.10.0). Suite
+completa verde: **514 Python + 160 Ruby**.
+
+### v1.10.0 (2026-12-26) — Professional Workflow (Fase 5)
+
+Revisiones comparables y reproducibles (almacén de disco local con hash
+de CONTENIDO verificado en cada lectura; duplicados detectados), informe
+de cambios por partida/planta/zona con cambios de reglas declarados
+(§8.7), sistemas constructivos como batch atómico con `$ref`+`path`,
+asistente de documentación que ensambla sin inventar («No disponible»
+declarado) y validación IFC REAL ejecutada (plan §5 de
+docs/INTEROPERABILIDAD.md: lector independiente IfcOpenShell, matriz 13/13,
+mapeo `schema_validated`). Doce herramientas MCP nuevas (**145 en
+total**) y panel de administración de solo lectura sin secretos.
+
+### v1.9.0 (2026-12-26) — Advanced Modeling & Quality (Fase 4)
+
+Modelado arquitectónico con contratos verificados (muros, aberturas,
+escaleras, habitaciones, niveles, patrones) y clasificación v1.7
+heredada; motor booleano HÍBRIDO (auto/native/csg con fallback
+reportado y matriz de capacidades viva); auditorías de solo lectura
+certificadas (`model_modified=false`) y `repair_model` con
+previsualización separada de la autorización. Veintitrés herramientas
+MCP nuevas (133 en total) y 122 comandos Ruby.
+
+### v1.8.0 (2026-12-26) — Quantity Takeoff (Fase 3)
+
+Motor de reglas DECLARATIVO sin `eval`/`exec` (ADR-006: árboles
+const/param/metric/qty/op con validación estática), perfiles versionados
+con autoría, tipos de cantidad separados (geométrica/derivada/estimación/
+compra), partidas con trazabilidad completa (entity_refs, params_used con
+procedencia), exportación reproducible Excel/CSV/JSON y comparación de
+snapshots que distingue cambios de reglas de cambios geométricos (§8.7).
+Nueve herramientas MCP nuevas (110 en total).
+
 ### v1.6.x (2026-12-26) — Security Foundation + usabilidad
 
 Autenticación HMAC de sesión, autorización central por tabla de
@@ -172,15 +213,15 @@ validación contra la v1.5.0 real, con evidencia de archivo y fase objetivo:
 
 | # | Hallazgo | Validación en v1.5.0 (evidencia) | Estado | Fase |
 |---|---|---|---|---|
-| 1 | `execute_ruby` sin puerta de autorización | `commands_scene.rb:395` — `eval(code, TOPLEVEL_BINDING)` sin preferencia, permiso ni activación local | Abierto | v1.6.0 |
-| 2 | TCP local sin autenticación | `server.rb` acepta cualquier conexión en 127.0.0.1 y despacha comandos sin credencial | Abierto | v1.6.0 |
+| 1 | `execute_ruby` sin puerta de autorización | `commands_scene.rb:395` — `eval(code, TOPLEVEL_BINDING)` sin preferencia, permiso ni activación local | **Resuelto en v1.6.0** (doble puerta, permiso `ruby.execute`, deshabilitado por defecto) | v1.6.0 |
+| 2 | TCP local sin autenticación | `server.rb` acepta cualquier conexión en 127.0.0.1 y despacha comandos sin credencial | **Resuelto en v1.6.0** (protocolo v2 con handshake HMAC-SHA256) | v1.6.0 |
 | 3 | HTTP LAN con Bearer sobre HTTP plano | Token obligatorio (no arranca sin él) y TLS autofirmado opcional desde v1.5; sin TLS sigue siendo observable/alterable | Parcial | v1.6.0 |
-| 4 | Sin política central de permisos | No existe sistema de permisos por cliente/comando; la autorización no se evalúa en Ruby | Abierto | v1.6.0 |
-| 5 | Sin auditoría estructurada | `SketchupMCP.event_log` (200 eventos, solo memoria, sin integridad ni rotación persistente) | Parcial | v1.6.0 |
+| 4 | Sin política central de permisos | No existe sistema de permisos por cliente/comando; la autorización no se evalúa en Ruby | **Resuelto en v1.6.0** (autorización central en Ruby, también por paso de batch) | v1.6.0 |
+| 5 | Sin auditoría estructurada | `SketchupMCP.event_log` (200 eventos, solo memoria, sin integridad ni rotación persistente) | **Resuelto en v1.6.0** (JSONL persistente con cadena de hashes y rotación) | v1.6.0 |
 | 6 | Límites insuficientes del servidor HTTP | Existen: body 10 MB, línea de cabecera 16 KB, timeout de comando 300 s. Faltan: límite de clientes simultáneos, timeout de lectura de línea/cabeceras, límite de número de cabeceras, validación de `Host` (anti DNS rebinding), rechazo explícito de Transfer-Encoding | **Resuelto en v1.5.1** | — |
 | 7 | Ciclo de vida de documentos sin política de guardado | `close_model` protege cambios sin guardar (v1.4). PERO: `new_model`/`open_model` descartan cambios sin guardar sin confirmación previa; la detección `modified? && !path.empty?` no cubre documentos sin ruta guardada; `save_model` sin ruta abre un `UI.savepanel` (diálogo bloqueante en el hilo principal) | **Resuelto en v1.5.1** | — |
 | 8 | Booleanas sin preservar operandos hasta validar | `commands_booleans.rb`: los originales se borran tras reconstruir, aunque el resultado sea no-manifold o degenerado (`keep_originals` es opcional, no política por defecto) | **Resuelto en v1.5.1** | — |
-| 9 | Dependencia Python con límite inferior abierto | `requirements.txt`/`pyproject.toml`: `fastmcp>=2.0.0`, sin lockfile ni auditoría automática | Abierto | v1.6.0 |
+| 9 | Dependencia Python con límite inferior abierto | `requirements.txt`/`pyproject.toml`: `fastmcp>=2.0.0`, sin lockfile ni auditoría automática | **Resuelto en v1.6.1** (pin `fastmcp==4.1.8`, Dependabot + pip-audit en CI) | v1.6.0 |
 | 10 | Sin motor de mediciones / Quantity Takeoff | No existe módulo de mediciones ni reglas de cantidades | **Resuelto** (v1.7.0 mediciones + v1.8.0 cantidades) | v1.7.0+ |
 | 11 | Cifras de documentación desincronizadas | Verificado en esta revisión: 90 herramientas MCP, 87 comandos Ruby, 211+50 tests. Mantener el conteo automático/verificado en cada release | Verificado (proceso continuo) | — |
 
@@ -755,7 +796,7 @@ Trazabilidad obligatoria: entidades medidas, recorrido de grupos/componentes, tr
 1. **Unitarias:** Python, Ruby puro, fórmulas, unidades, HMAC, autorización, límites y validadores.
 2. **Integración:** protocolo, bridge, registro MCP, herramientas y errores.
 3. **Mock de SketchUp** (`tests/sketchup_mock.rb`): el plugin real contra una API simulada; documentar diferencias frente a SketchUp real.
-4. **SketchUp real:** smoke tests en las versiones declaradas (hoy ninguna prueba real: los 211+50 tests son mock/Ruby puro).
+4. **SketchUp real:** smoke tests en las versiones declaradas (hoy ninguna prueba real: los 514+160 tests son mock/Ruby puro).
 5. **Corpus geométrico:** modelos y operaciones booleanas de referencia.
 6. **Aceptación de medición:** geometría con resultado esperado conocido (tabla siguiente).
 7. **Regresión de archivos:** abrir, guardar, cerrar, reabrir y exportar.
@@ -833,7 +874,7 @@ Proceso local no autorizado en el puerto TCP (hoy posible) · cliente con token 
 Una versión no está lista hasta que:
 
 - Se cumplen los criterios específicos de la fase.
-- Unitarias, integración y regresión pasan (hoy: 374 Python + 109 Ruby en CI).
+- Unitarias, integración y regresión pasan (hoy: 514 Python + 160 Ruby en CI).
 - Los cambios de seguridad tienen pruebas negativas.
 - No existen errores críticos abiertos de la versión.
 - La documentación refleja el comportamiento real.
@@ -879,9 +920,9 @@ Las referencias externas deben comprobarse de nuevo al implementar cada fase.
 | ID | Decisión | Motivo | Estado |
 |---|---|---|---|
 | ADR-001 | Evolucionar desde la línea base publicada sin reescritura total | Preservar trabajo validado y reducir regresiones | Aceptada |
-| ADR-002 | Autorización central en Ruby | El wrapper MCP no es una frontera de seguridad suficiente | Propuesta (v1.6.0) |
-| ADR-003 | `execute_ruby` deshabilitado por defecto | Ejecución arbitraria en el proceso SketchUp | Propuesta (v1.6.0) |
-| ADR-004 | HMAC y credenciales por cliente | Identidad y revocación individual | Propuesta (v1.6.0) |
+| ADR-002 | Autorización central en Ruby | El wrapper MCP no es una frontera de seguridad suficiente | **Aceptada (v1.6.0)** |
+| ADR-003 | `execute_ruby` deshabilitado por defecto | Ejecución arbitraria en el proceso SketchUp | **Aceptada (v1.6.0)** |
+| ADR-004 | HMAC y credenciales por cliente | Identidad y revocación individual | **Aceptada (v1.6.0)** |
 | ADR-005 | Mediciones trazables con origen geométrico | Confianza y auditoría de cantidades | **Aceptada (v1.7.0)** |
 | ADR-006 | Reglas declarativas, no `eval` | Evitar ejecución de fórmulas arbitrarias | **Aceptada (v1.8.0)** |
 | ADR-007 | CSG validado y operandos preservados | Evitar pérdida de geometría | **Aceptada (v1.5.1)** |

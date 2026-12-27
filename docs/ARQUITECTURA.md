@@ -177,9 +177,12 @@ copia) fuera de Windows/SketchUp, en CI.
 1. **TCP local en lugar de stdio directo en Ruby**: SketchUp no puede ceder
    stdio a un proceso hijo de forma fiable; el socket local es el patrón
    habitual en puentes de este tipo y funciona en ambas plataformas.
-2. **Solo 127.0.0.1**: evita cualquier exposición de red; no hay handshake de
-   autenticación porque no hay superficie de ataque remota.
-3. **62 herramientas en vez de una mega-herramienta**: los modelos eligen
+2. **TCP local en 127.0.0.1 y autenticado (v1.6.0)**: el transporte TCP exige
+   handshake HMAC-SHA256 (protocolo v2, sesión firmada por mensaje); la LAN
+   solo se activa manualmente por HTTP con token y TLS recomendado (v1.4/v1.5).
+   No existe superficie de comandos anónima: todo transporte exige identidad
+   verificada.
+3. **145 herramientas en vez de una mega-herramienta**: los modelos eligen
    mejor entre herramientas con contrato claro (JSON Schema autogenerado por
    FastMCP desde los type hints).
 4. **`execute_ruby` como válvula de escape**: cubre el 100% de la API sin

@@ -352,15 +352,19 @@ bash scripts/build_rbz.sh
 
 Consulta [CHANGELOG.md](CHANGELOG.md) y [ROADMAP.md](ROADMAP.md) para ver qué cambió y qué viene.
 
-374 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
+514 tests Python cubren el protocolo JSON-lines, la conversión de unidades, el
 ciclo MCP completo (initialize / tools/list / tools/call, recursos, prompts y
-notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.5.0
+notificaciones de progreso), la carga del plugin y las novedades de v1.1.0–v1.10.0
 (fixes, batch + $ref, follow me, matrices, selección avanzada, cotas, secciones,
 estilos, sombras, render, biblioteca de componentes, paginación, regresión
 UTF-8, operaciones booleanas, plantillas paramétricas, transporte HTTP con
 token, multi-modelo, heartbeat, cancelación cooperativa, HTTPS/TLS y panel de
-estado). El motor booleano y las novedades v1.5 añaden 50 tests en Ruby puro
-(volúmenes analíticos exactos, ring buffer del log, cancelación, certificado).
+estado; seguridad v1.6, mediciones v1.7, cantidades v1.8, arquitectura y
+auditoría v1.9, revisiones comparables, sistemas constructivos, documentación
+e interoperabilidad con validación IFC v1.10). Las suites Ruby suman 160 tests
+en Ruby puro (volúmenes analíticos exactos, handshake y permisos, corpus de
+mediciones, motor booleano híbrido, cancelación, certificado TLS y paneles de
+estado/administración).
 
 ## Limitaciones actuales
 

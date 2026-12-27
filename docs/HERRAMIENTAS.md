@@ -1,6 +1,6 @@
 # Catálogo de herramientas MCP
 
-101 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
+145 herramientas expuestas al cliente IA. Todas las medidas aceptan `unit`
 (`in`, `ft`, `mm`, `cm`, `m`; por defecto pulgadas). Los `entity_id` son el
 entityID numérico de SketchUp o una referencia `{type, id, parent}`. Los
 puntos son `[x, y, z]` o `{x, y, z}`.
