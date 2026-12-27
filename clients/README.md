@@ -4,11 +4,18 @@ Este servidor MCP usa el transporte **stdio** estándar, por lo que funciona
 con cualquier cliente compatible con MCP (Claude Desktop, opencode, Zed,
 Cursor, Continue, etc.).
 
+> **Prefieres que tu propia IA se configure sola?** Copia el prompt de
+> [`PROMPT_CONEXION_IA.md`](PROMPT_CONEXION_IA.md) y pégalo como mensaje en
+> tu IDE con agente (opencode, Claude Code, Cursor, Windsurf…): él instala
+> el servidor y escribe esta configuración por ti.
+
 Requisito previo en todos los casos:
 
 ```bash
 cd server
 pip install -e .        # o: pip install -r requirements.txt
+# (o sin clonar el repo: pip install sketchup_mcp_server-X.Y.Z-py3-none-any.whl
+#  descargado de la última Release)
 ```
 
 ## Credenciales (v1.6+: automáticas en local)
@@ -57,16 +64,21 @@ herramientas con "sketchup" disponible.
 
 ## opencode
 
-Edita `.opencode.json` (proyecto) o `~/.config/opencode/opencode.json`:
+Edita `opencode.json` del proyecto o `~/.config/opencode/opencode.json`
+(global). El formato vigente de opencode es `mcp.servers.<nombre>`
+(coincide con [`opencode_config.json`](opencode_config.json)):
 
 ```json
 {
+  "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "sketchup": {
-      "type": "local",
-      "command": ["python", "-m", "sketchup_mcp_server"],
-      "enabled": true,
-      "environment": { "SKETCHUP_MCP_PORT": "9871" }
+    "servers": {
+      "sketchup": {
+        "type": "local",
+        "command": ["python", "-m", "sketchup_mcp_server"],
+        "enabled": true,
+        "environment": { "SKETCHUP_MCP_PORT": "9871" }
+      }
     }
   }
 }

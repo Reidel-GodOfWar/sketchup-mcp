@@ -110,34 +110,54 @@ Dile *"construye una casa de dos plantas con porche"* y la IA creará la geometr
 
 ## Instalación (Windows 11 + SketchUp Pro 2024/2026)
 
-### 1. Instalar el plugin en SketchUp
+Requisitos: SketchUp **Pro** de escritorio (2024 o 2026), Python 3.10+ con `pip` en el PATH y acceso a GitHub. Plugin y servidor deben quedar en la **misma versión** (desde v1.6 hablan el protocolo autenticado v2).
+
+> **Atajo — deja que tu propia IA lo instale:** si ya usas un agente de IA en tu IDE (opencode, Claude Code, Cursor, Windsurf, VS Code Copilot…), copia el prompt de **[clients/PROMPT_CONEXION_IA.md](clients/PROMPT_CONEXION_IA.md)** y pégalo como mensaje: el agente consulta la última release, descarga los artefactos, instala el servidor y escribe su propia configuración, pidiéndote únicamente los pasos que requieren la GUI de SketchUp.
+
+### 1. Descargar
+
+De la [última Release](https://github.com/Reidel-GodOfWar/sketchup-mcp/releases/latest):
+
+- `sketchup_mcp_plugin-X.Y.Z.rbz` — plugin de SketchUp.
+- `sketchup_mcp_server-X.Y.Z-py3-none-any.whl` — servidor MCP (Python).
+
+Cada release incluye `SHA256SUMS.txt` y el SBOM por si quieres verificar la integridad antes de instalar.
+
+### 2. Instalar el plugin en SketchUp
 
 Opción A — desde la interfaz:
 1. Abre SketchUp Pro.
 2. Menú **Extensiones → Extension Manager** (o *Window → Extension Manager*).
-3. Pulsa **Install Extension** y selecciona `sketchup_mcp_plugin-1.5.0.rbz`.
-4. Acepta el aviso de seguridad (es código local y de código abierto).
-5. Reinicia SketchUp. El servidor arranca solo (autostart activado por defecto).
+3. Pulsa **Install Extension** y selecciona el `.rbz` descargado en el paso 1.
+4. Acepta el aviso de seguridad (es código local y de código abierto; ver «Firma digital» más abajo).
+5. Reinicia SketchUp. El servidor TCP arranca solo (127.0.0.1:9871, autostart activado por defecto) y se crea el cliente `default` con sus credenciales.
 
 Opción B — manual: descomprime el `.rbz` en
-`C:\Users\<tu-usuario>\AppData\Roaming\SketchUp\SketchUp 2026\SketchUp\Plugins\`.
+`C:\Users\<tu-usuario>\AppData\Roaming\SketchUp\SketchUp 2024\SketchUp\Plugins\`
+(ajusta `2024`/`2026` a tu versión instalada).
 
-### 2. Instalar el servidor MCP (Python 3.10+)
+### 3. Instalar el servidor MCP (Python 3.10+)
+
+Sin clonar el repo — instala el wheel de la release:
 
 ```powershell
-cd server
-pip install -r requirements.txt
-# o instalable como paquete:
-pip install -e .
+pip install sketchup_mcp_server-X.Y.Z-py3-none-any.whl
+python -m sketchup_mcp_server --version    # debe imprimir la misma X.Y.Z del .rbz
 ```
 
-### 3. Conectar tu cliente IA
+O desde el código fuente:
 
-**v1.6: el protocolo exige autenticación.** Tras instalar el plugin,
-arranca SketchUp una vez: se crea el cliente `default` y sus credenciales
-(quedan en el menú **Extensiones → SketchUp MCP → Seguridad y clientes →
-Ver credenciales de un cliente...**). Añádelas a la configuración de tu
-cliente (`SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET`):
+```powershell
+git clone https://github.com/Reidel-GodOfWar/sketchup-mcp.git
+cd sketchup-mcp\server
+pip install -e .        # o: pip install -r requirements.txt
+```
+
+### 4. Conectar tu cliente IA
+
+El servidor habla **stdio** (MCP estándar) y sirve a cualquier cliente compatible. **En la misma máquina no copias credenciales** (v1.6.2+): el servidor autodescubre el almacén del plugin y usa su cliente `default`. Solo necesitas `SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET` si el cliente corre en otra máquina o quieres otro perfil: el secreto lo muestra SketchUp en **Extensiones → SketchUp MCP → Seguridad y clientes → Ver credenciales de un cliente...**.
+
+Configuración mínima local (formato `mcpServers` de Claude Desktop, Cursor, Windsurf y clientes genéricos):
 
 ```json
 {
@@ -145,23 +165,31 @@ cliente (`SKETCHUP_MCP_CLIENT_ID` y `SKETCHUP_MCP_SECRET`):
     "sketchup": {
       "command": "python",
       "args": ["-m", "sketchup_mcp_server"],
-      "env": {
-        "SKETCHUP_MCP_PORT": "9871",
-        "SKETCHUP_MCP_CLIENT_ID": "default",
-        "SKETCHUP_MCP_SECRET": "<secreto que te mostró SketchUp>"
-      }
+      "env": { "SKETCHUP_MCP_PORT": "9871" }
     }
   }
 }
 ```
 
-Guía completa con perfiles y casos de error: **[`docs/MIGRACION_V160.md`](docs/MIGRACION_V160.md)**.
+Dónde va esa configuración según el cliente (ejemplos listos para copiar en [`clients/`](clients/)):
 
-### 4. Verificar
+| Cliente | Archivo / método |
+| --- | --- |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` — [ejemplo](clients/claude_desktop_config.json) |
+| opencode | `opencode.json` del proyecto o `~/.config/opencode/opencode.json` (global) — formato `mcp.servers`, [ejemplo](clients/opencode_config.json) |
+| Claude Code | `claude mcp add sketchup -- python -m sketchup_mcp_server`, o `.mcp.json` del proyecto |
+| Cursor | `~/.cursor/mcp.json` (global) o `.cursor/mcp.json` (proyecto) |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Otro cliente MCP | formato genérico — [ejemplo](clients/generic_mcp_config.json) |
+
+Guía completa con perfiles, variables de entorno y casos de error: [clients/README.md](clients/README.md) y [docs/MIGRACION_V160.md](docs/MIGRACION_V160.md). Para controlar SketchUp **desde otra máquina** de la LAN, sigue la sección siguiente (transporte HTTP con token).
+
+### 5. Verificar
 
 1. En SketchUp: **Extensiones → SketchUp MCP → Estado del servidor** (debe decir ACTIVO, puerto 9871).
 2. En tu cliente IA: *"Haz ping a SketchUp"* → debe responder `connected: true`.
 3. Prueba: *"Crea un cubo de 2 metros de lado en el origen"*.
+4. *"¿Qué versiones hay?"* → `get_versions` debe devolver la misma versión en plugin y servidor.
 
 ## Control desde otra máquina (LAN) — opcional, v1.4
 

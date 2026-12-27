@@ -4,6 +4,37 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es/1.1.0/); versionado
 semántico. Este proyecto sincroniza la versión entre plugin, servidor y
 empaquetado.
 
+## [Sin publicar]
+
+### Añadido
+
+- **Prompt de autoconexión para agentes de IA**
+  (`clients/PROMPT_CONEXION_IA.md`): prompt listo para copiar/pegar que el
+  usuario entrega a su agente de IDE (opencode, Claude Code, Cursor,
+  Windsurf, VS Code Copilot, Zed, Continue…) para que el propio agente
+  consulte la última release, descargue los artefactos, instale el `.whl`,
+  escriba su configuración MCP con el formato correcto de cada cliente
+  (`mcpServers`, `mcp.servers`, `context_servers`, `servers`…) y verifique
+  (ping, `get_versions`, cubo de prueba) — pidiendo al usuario solo los
+  pasos que requieren la GUI de SketchUp, sin inventar secretos jamás.
+
+### Documentación
+
+- `README.md` (sección Instalación, reordenada en 5 pasos: Descargar →
+  Plugin → Servidor → Conectar → Verificar): eliminada la referencia
+  obsoleta a `sketchup_mcp_plugin-1.5.0.rbz` (ahora se enlaza a la última
+  release); añadida la instalación del servidor desde el `.whl` de la
+  release **sin clonar el repo** (PyPI sigue sin publicarse) con
+  verificación `--version`; el flujo local queda sin credenciales
+  (v1.6.2+) y las credenciales solo se citan para otra máquina u otro
+  perfil; tabla de archivo de configuración por cliente con ejemplos de
+  `clients/`; enlace al prompt de autoconexión como «atajo».
+- `clients/README.md`: el ejemplo de opencode usa ahora el formato vigente
+  (`opencode.json`, `mcp.servers.<nombre>` con `$schema` de
+  opencode.ai), coincidente con `clients/opencode_config.json`; nota del
+  wheel de la release como alternativa a clonar; enlace al prompt de
+  autoconexión.
+
 ## [1.10.1] — 2026-12-27
 
 Correcciones de compatibilidad real y de la puerta de publicación,
